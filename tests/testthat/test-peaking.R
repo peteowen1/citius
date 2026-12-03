@@ -44,3 +44,21 @@ test_that("apply_peaking_velocity is strictly causal and EB-shrunk", {
   expect_equal(out[athlete_id == "a3", peaking_delta], 0.0)
   expect_equal(out[athlete_id == "a3", ability], 0.10)
 })
+
+test_that("apply_v7_calibration_defaults sets form_sd and idempotently scales swimming sigma", {
+  cal <- list(
+    events = data.table::data.table(event_id = "SW-100Free-M", sigma_within = 0.020),
+    form_sd = NULL
+  )
+  cal_at <- apply_v7_calibration_defaults(cal, sport = "athletics")
+  expect_equal(cal_at$form_sd, 0.004)
+  expect_equal(cal_at$events$sigma_within, 0.020)
+
+  cal_sw <- apply_v7_calibration_defaults(cal, sport = "swimming", swim_sigma_scale = 0.60)
+  expect_equal(cal_sw$form_sd, 0.004)
+  expect_equal(cal_sw$events$sigma_within, 0.012, tolerance = 1e-12)
+  # Input not mutated and second call is idempotent
+  expect_equal(cal$events$sigma_within, 0.020)
+  cal_sw2 <- apply_v7_calibration_defaults(cal_sw, sport = "swimming", swim_sigma_scale = 0.60)
+  expect_equal(cal_sw2$events$sigma_within, 0.012, tolerance = 1e-12)
+})

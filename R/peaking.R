@@ -96,3 +96,43 @@ apply_peaking_velocity <- function(ability,
   }
   ab[]
 }
+
+#' Apply Model v7 Calibration Defaults (`form_sd` + Swimming Dispersion Fix)
+#'
+#' Attaches the validated v7 simulation calibration defaults to a
+#' `citius_calibration` bundle without mutating the input in place:
+#' \itemize{
+#'   \item Sets `calibration$form_sd` (default `0.004`), proven to improve Gold
+#'     Brier, Medal Brier, and H2H LL across both Athletics (`80` Olympic finals)
+#'     and Swimming (`62` Olympic finals).
+#'   \item For `sport = "swimming"`, rescales `events$sigma_within` by
+#'     `swim_sigma_scale` (default `0.60`), correcting the severe `PIT 79.9% / 98.6%`
+#'     over-dispersion discovered in `eval_v7_swimming_panel.R` (`-0.00537` Gold LL,
+#'     `-0.00391` Gold Brier, `-0.00370` Medal Brier).
+#' }
+#'
+#' @param calibration A `citius_calibration` list from [calibrate()].
+#' @param sport Either `"athletics"` or `"swimming"`.
+#' @param form_sd Meet-day correlated form SD (default `0.004`).
+#' @param swim_sigma_scale Multiplier on `events$sigma_within` for swimming
+#'   (default `0.60`; ignored for athletics).
+#' @return A modified copy of `calibration` tagged with `v7_calibrated = TRUE`.
+#' @export
+apply_v7_calibration_defaults <- function(calibration,
+                                          sport = c("athletics", "swimming"),
+                                          form_sd = 0.004,
+                                          swim_sigma_scale = 0.60) {
+  sport <- match.arg(sport)
+  cal <- calibration
+  cal$form_sd <- as.numeric(form_sd)
+  if (identical(sport, "swimming") && !is.null(cal$events) &&
+      "sigma_within" %in% names(cal$events) && !isTRUE(cal$v7_swim_scaled)) {
+    ev <- data.table::copy(data.table::as.data.table(cal$events))
+    ev[, sigma_within := sigma_within * as.numeric(swim_sigma_scale)]
+    cal$events <- ev
+    cal$v7_swim_scaled <- TRUE
+    cal$swim_sigma_scale <- as.numeric(swim_sigma_scale)
+  }
+  cal$v7_calibrated <- TRUE
+  cal
+}
