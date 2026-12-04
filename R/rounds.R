@@ -60,7 +60,15 @@ simulate_rounds <- function(ability, structure, n_sims = 10000L,
   ab <- data.table::as.data.table(ability)
   if (!nrow(ab)) cli::cli_abort("{.arg ability} is empty.")
   if (!length(structure)) cli::cli_abort("{.arg structure} needs at least one round.")
-  if (!is.null(seed)) set.seed(seed)
+  if (!is.null(seed)) {
+    has_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+    old_seed <- if (has_seed) get(".Random.seed", envir = globalenv(), inherits = FALSE) else NULL
+    on.exit({
+      if (has_seed) assign(".Random.seed", old_seed, envir = globalenv())
+      else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) rm(".Random.seed", envir = globalenv())
+    }, add = TRUE)
+    set.seed(seed)
+  }
 
   n_ath <- nrow(ab)
   event_id <- ab$event_id[1]

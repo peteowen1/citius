@@ -483,6 +483,59 @@ prob_better_than <- function(sim, mark, who = c("each", "any")) {
 }
 
 
+#' Pairwise head-to-head win probabilities from joint simulated draws
+#'
+#' Computes exact Monte Carlo head-to-head probabilities `P(athlete_a finishes
+#' ahead of athlete_b)` from the joint simulated ranks in a `citius_sim` object
+#' (preserving shared condition shocks, fouls, and correlated tails). Useful for
+#' head-to-head market pricing and pairwise concordance audits.
+#'
+#' @param sim A `citius_sim` from [simulate_event()].
+#' @param athletes Optional character vector of athlete IDs to restrict to
+#'   (default `NULL` returns all ordered pairs with `athlete_a != athlete_b`).
+#' @param format Either `"long"` (default `data.table` with `athlete_a`,
+#'   `athlete_b`, `p_a_beats_b`, `fair_odds_a`, `fair_odds_b`) or `"matrix"`
+#'   (square matrix with entry `[i, j] = P(i beats j)`).
+#' @return A `data.table` or numeric matrix.
+#' @export
+prob_h2h <- function(sim, athletes = NULL, format = c("long", "matrix")) {
+  stopifnot(inherits(sim, "citius_sim"))
+  format <- match.arg(format)
+  r <- sim$rank
+  ids <- colnames(r)
+  if (!is.null(athletes)) {
+    keep <- match(as.character(athletes), ids)
+    keep <- keep[!is.na(keep)]
+    if (length(keep) < 2L) cli::cli_abort("Need at least 2 matching athletes in {.arg sim}.")
+    r <- r[, keep, drop = FALSE]
+    ids <- ids[keep]
+  }
+  n <- length(ids)
+  mat <- matrix(0.5, nrow = n, ncol = n, dimnames = list(ids, ids))
+  if (n >= 2L) {
+    for (i in seq_len(n - 1L)) {
+      ri <- r[, i]
+      for (j in (i + 1L):n) {
+        p_ij <- mean(ri < r[, j])
+        mat[i, j] <- p_ij
+        mat[j, i] <- 1 - p_ij
+      }
+    }
+  }
+  if (format == "matrix") return(mat)
+
+  idx <- which(upper.tri(mat), arr.ind = TRUE)
+  p <- mat[idx]
+  data.table::data.table(
+    athlete_a = ids[idx[, 1L]],
+    athlete_b = ids[idx[, 2L]],
+    p_a_beats_b = p,
+    fair_odds_a = ifelse(p > 0, 1 / p, Inf),
+    fair_odds_b = ifelse(p < 1, 1 / (1 - p), Inf)
+  )[order(-abs(p_a_beats_b - 0.5))][]
+}
+
+
 #' Rank each simulated race, best performance first
 #'
 #' Ranking must never loop over `n_sims` at R level — that is what makes
