@@ -1,0 +1,15 @@
+{
+  "verse": "citius",
+  "domain": "Athletics & Swimming",
+  "champion_version": "Converged Two-Way Latent-Mark MC + v7 Peaking Velocity (45d/60d, beta=0.50) + form_sd=0.004",
+  "market_free": true,
+  "primary_metric": "Athletics 80 Finals H2H LL 0.58947 (-0.01925), Gold Br 0.07846; Live Unseen Glasgow 2026 Swim (34 finals) Medal Br 0.1227 (-0.0070, skill +0.565)",
+  "market_benchmark": "Athletics 80 Olympic Finals, Swimming 62 Finals, Live Glasgow 2026 (market archival queued)",
+  "last_validated_date": "2026-12-04",
+  "frozen_holdout": "2027 World Championships & LA 2028",
+  "experiment_log": "../docs/research-experiments-log.md",
+  "known_weaknesses": [
+    "No historical championship Betfair/bookie closing odds benchmark yet",
+    "Pre-meet scratch/DNS start-list feeds"
+  ]
+}
