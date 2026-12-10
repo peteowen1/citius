@@ -91,5 +91,9 @@ aquatics_athlete_results <- function(athlete_id, sex = NULL) {
   # build a discriminator from anything else: an invented key that splits the
   # wrong rows is worse than a known pooling.
   dt[, race_key := paste(comp_name, discipline, round, date, sep = "|")]
+  # Infer pool course (SCM vs LCM) from competition name so 25m World Cups and
+  # Short Course Championships never leak raw into 50m LCM ratings.
+  scm_pat <- "\\(25m\\)|\\b25\\s*m\\b|short\\s*course|\\(sc\\)|\\bsc\\b|world\\s*cup|international\\s*swimming\\s*league|\\bisl\\b|25\\s*yard|\\bscy\\b|ncaa"
+  dt[, course := ifelse(!is.na(comp_name) & grepl(scm_pat, comp_name, ignore.case = TRUE, perl = TRUE), "SCM", "LCM")]
   dt[]
 }
