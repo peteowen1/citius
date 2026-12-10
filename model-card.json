@@ -1,15 +1,19 @@
 {
   "verse": "citius",
   "domain": "Athletics & Swimming",
-  "champion_version": "Converged Two-Way Latent-Mark MC + v7 Peaking Velocity (45d/60d, beta=0.50) + form_sd=0.004",
+  "champion_version": "Model v8.3 Walk-Forward (Swimming SCM Converter + Online Adaptive Kalman + 2-Horizon PL-Elo + Multi-Place Plackett-Luce + Stage-2 Pre-Final Residual; supersedes hand-set v7 defaults)",
   "market_free": true,
-  "primary_metric": "Athletics 80 Finals H2H LL 0.58947 (-0.01925), Gold Br 0.07846; Live Unseen Glasgow 2026 Swim (34 finals) Medal Br 0.1227 (-0.0070, skill +0.565)",
-  "market_benchmark": "Athletics 80 Olympic Finals, Swimming 62 Finals, Live Glasgow 2026 (market archival queued)",
-  "last_validated_date": "2026-12-04",
-  "frozen_holdout": "2027 World Championships & LA 2028",
+  "primary_metric": "Walk-forward Betfair OOS (194 Athletics / 1,869 runners; 58 Swimming / 366 runners): Athletics Closing LL 0.24523 (-0.03039 vs v7), Swimming Closing LL 0.30678 (-0.14898 vs v7); pre-v7 Betfair benchmark honestly reports MARKET BETTER",
+  "market_benchmark": "Betfair Exchange Athletics & Swimming Closing/Opening (race-clustered OOS); pre-v7 forecasts score MARKET BETTER",
+  "last_validated_date": "2026-12-10",
+  "frozen_holdout": "2027 World Championships",
   "experiment_log": "../docs/research-experiments-log.md",
+  "audit_notes": [
+    "v7 apply_peaking_velocity() alone was -0.0015 (combined arm -0.0054) on one panel of 71 finals with no uncertainty range",
+    "v7 defaults (window_days=45/60, beta=0.50, form_sd=0.004) were hand-set rather than fitted walk-forward; superseded by v8.3 walk-forward"
+  ],
   "known_weaknesses": [
-    "No historical championship Betfair/bookie closing odds benchmark yet",
+    "2027 World Championships holdout has not yet been played; keep strictly untouched until single-shot scoring",
     "Pre-meet scratch/DNS start-list feeds"
   ]
 }
