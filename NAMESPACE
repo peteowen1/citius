@@ -36,6 +36,7 @@ export(athletics_find_athlete)
 export(athletics_find_competition)
 export(athletics_harvest_competitions)
 export(blend_aging)
+export(blend_v8_v7_probs)
 export(build_neighbour_rank_reference)
 export(calibrate)
 export(canonical_nation)
@@ -43,11 +44,15 @@ export(citius_events)
 export(clean_results)
 export(combine_neighbour_ability)
 export(commonwealth_nations)
+export(compute_online_kalman_rating)
 export(compute_pacing_split_features)
+export(compute_plackett_luce_elo)
 export(condition_prior)
 export(condition_sensitivity)
 export(conditions_params)
+export(convert_swimming_to_lcm)
 export(decompose_races)
+export(detect_swimming_scm)
 export(estimate_ability)
 export(estimate_context_effects)
 export(fetch_world_aquatics_competitions)
@@ -62,6 +67,7 @@ export(fit_half_life)
 export(fit_indoor_effect)
 export(fit_neighbour_links)
 export(fit_numeric_effect)
+export(fit_plackett_luce)
 export(fit_season_effect)
 export(fit_sigma_context)
 export(fit_tail_df)
@@ -84,7 +90,9 @@ export(non_economy_teams)
 export(parse_crs_export)
 export(parse_mark)
 export(perf_to_mark)
+export(plackett_luce_probs)
 export(position_probs)
+export(predict_plackett_luce)
 export(predicted_mark)
 export(prediction_history_name)
 export(prediction_history_table)
@@ -147,18 +155,22 @@ export(vb_sha256)
 export(vb_write_manifest)
 export(with_citius_db_connection)
 export(write_results_store)
-importFrom(data.table,":=")
-importFrom(data.table,.N)
-importFrom(data.table,.SD)
-importFrom(data.table,data.table)
-importFrom(data.table,rbindlist)
-importFrom(data.table,setDT)
-importFrom(data.table,setnames)
-importFrom(data.table,setorder)
-importFrom(stats,median)
-importFrom(stats,quantile)
-importFrom(stats,rnorm)
-importFrom(stats,runif)
-importFrom(stats,sd)
-importFrom(stats,setNames)
-importFrom(stats,weighted.mean)
+importFrom(data.table,
+  ":=",
+  .N,
+  .SD,
+  data.table,
+  rbindlist,
+  setDT,
+  setnames,
+  setorder
+)
+importFrom(stats,
+  median,
+  quantile,
+  rnorm,
+  runif,
+  sd,
+  setNames,
+  weighted.mean
+)

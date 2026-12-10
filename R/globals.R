@@ -61,3 +61,10 @@ utils::globalVariables(c(
   "gap", "gap_days", "gap_offset", "i.offset", "offset",
   ".R", ".wR", ".kR", ".L", ".new", "i..R", "i..wR", "i..kR", "i..L", "blend_a", "blend_applied", "blend_wR"
 ))
+# v8 (course_clean.R, plackett_luce.R, v8_ratings.R)
+utils::globalVariables(c(
+  "is_scm", "course_inferred", "perf_lcm", "perf_raw", "course",
+  "ath_lcm_med", "diff_lcm", "n_cmp", "med_diff", ".cid",
+  "race_id", "score", "p_gold_v8", "p_gold_v7", "p_medal_v8", "p_medal_v7", "..keep",
+  "competition_id", "perf_z", ".has_lcm", ".z", ".is_fin", ".is_t1", ".d_ord", ".is_maj", ".key"
+))
