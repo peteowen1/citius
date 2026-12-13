@@ -26,7 +26,9 @@ utils::globalVariables(c(
 ))
 utils::globalVariables(c("shared", "implausible"))
 utils::globalVariables(c("family", "dev", "n_ages", "peak_age", "effect",
-                         "age_now", "age_ref", "age_shift", "N"))
+                         "age_now", "age_ref", "age_shift", "ou_shift", "N",
+                         ".yr", ".cal_yr", ".d", ".da", ".a0", ".y1", ".y2",
+                         ".slope", ".amid", ".sd_s"))
 utils::globalVariables(c("supported", "plateau_lo", "plateau_hi", "min_density"))
 utils::globalVariables(c("peak_identified"))
 utils::globalVariables(c("country", "athlete_name", "implied", "p_gold", "p_medal"))

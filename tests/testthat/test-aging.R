@@ -208,3 +208,121 @@ test_that("age_adjustment extrapolates post-peak decline smoothly past upper age
   # Constant slope beyond a_max: (e_59 - e_45) / 14 == (e_45 - e_max) / (45 - a_max)
   expect_equal((e_59 - e_45) / 14, (e_45 - e_max) / (45 - a_max), tolerance = 1e-9)
 })
+
+test_that("period_fe controls for a synthetic super-shoe era shock and prevents false late peak", {
+  # Multi-cohort road/marathon panel (2005-2025) with true peak at 31 and a
+  # steep super-shoe step (+4.5% ramping over 2017-2020) while corpus volume
+  # expands in recent years (mirroring World Athletics road running).
+  set.seed(2026)
+  n_ath <- 900L
+  rows <- data.table::rbindlist(lapply(seq_len(n_ath), function(i) {
+    # Heavy recent-era sampling like the real WA corpus (75% starting 2015+)
+    y0 <- if (i <= 225L) sample(2005:2014, 1L) else sample(2015:2020, 1L)
+    span <- sample(3:8, 1L)
+    yrs <- y0:min(y0 + span, 2025L)
+    age0 <- stats::runif(1, 22, 39)
+    ages <- age0 + (yrs - y0)
+    ab <- stats::rnorm(1, to_perf(7800, -1L), 0.05)
+    shoe <- pmin(pmax(yrs - 2016, 0), 4) * 0.01125
+    age_eff <- -0.00025 * (ages - 31)^2
+    data.table::data.table(
+      athlete_id = as.character(i),
+      event_id = "AT-Marathon-M",
+      date = as.Date(paste0(yrs, "-04-15")),
+      age = ages,
+      perf = ab + age_eff + shoe + stats::rnorm(length(yrs), 0, 0.012)
+    )
+  }))
+
+  ag_no_fe <- suppressWarnings(
+    fit_aging_curve(rows, method = "difference", period_fe = FALSE)
+  )
+  ag_fe <- fit_aging_curve(rows, method = "difference", period_fe = TRUE)
+
+  pk_no_fe <- ag_no_fe$peaks[family == "road"]
+  pk_fe <- ag_fe$peaks[family == "road"]
+
+  # Without period control, the super-shoe era shock pushes the apparent peak
+  # far past the true physiological peak of 31.
+  expect_gt(pk_no_fe$peak_age, pk_fe$peak_age + 3)
+
+  # With period_fe = TRUE, the physiological peak is cleanly identified near 31
+  # (never pushed to 46+), period_effects recovers the positive 2017-2020 jump,
+  # and the fitted curve is strictly concave (non-increasing first differences).
+  expect_true(pk_fe$peak_identified)
+  expect_lt(abs(pk_fe$peak_age - 31), 2.5)
+  expect_lt(pk_fe$peak_age, 38)
+
+  pe <- ag_fe$period_effects[family == "road" & year >= 2017L & year <= 2020L]
+  expect_gt(sum(pe$delta), 0.02)
+
+  cv <- ag_fe$curves[family == "road"][order(age)]
+  slopes <- diff(cv$effect) / diff(cv$age)
+  expect_true(all(diff(slopes) <= 1e-8))
+})
+
+test_that("project_ability(method = 'hybrid_ou_age') applies exact M6_Hybrid_OU_Age dynamics", {
+  ag <- fit_aging_curve(synthetic_careers(peak = 26, curvature = 0.0004,
+                                          age_lo = 18, age_hi = 42))
+  as_of <- as.Date("2026-11-15")
+
+  ab <- data.table::data.table(
+    athlete_id = c("young_active", "peak_active", "vet_40", "long_layoff", "no_age_layoff"),
+    event_id = rep("AT-100Metres-M", 5L),
+    ability = c(-2.32, -2.28, -2.30, -2.28, -2.28),
+    sigma = rep(0.012, 5L),
+    sigma_between = rep(0.05, 5L),
+    prior_mu = rep(-2.45, 5L),
+    shrinkage = c(0.05, 0.05, 0.05, 0.05, 0.05),
+    age_ref = c(20.0, 25.8, 38.0, 26.0, NA_real_),
+    age_now = c(22.0, 26.0, 41.0, 28.0, NA_real_),
+    last_date = as_of - c(20L, 45L, 120L, 730L, 730L),
+    page_sd = c(0.015, 0.014, 0.020, 0.035, 0.035)
+  )
+
+  out <- suppressWarnings(project_ability(ab, ag, method = "hybrid_ou_age", as_of = as_of))
+
+  expect_true(all(c("age_shift", "ou_shift", "ability", "page_sd") %in% names(out)))
+  expect_false(anyNA(out$ability))
+  expect_false(anyNA(out$age_shift))
+  expect_false(anyNA(out$ou_shift))
+  expect_false(anyNA(out$page_sd))
+
+  # 1. Young improving active athlete: positive age_shift, tiny OU shift -> net gain
+  expect_gt(out[athlete_id == "young_active", age_shift], 0)
+  expect_gt(out[athlete_id == "young_active", ability],
+            ab[athlete_id == "young_active", ability])
+
+  # 2. Peak-age active athlete: both shifts stay small
+  expect_lt(abs(out[athlete_id == "peak_active", age_shift]), 0.005)
+  expect_lt(abs(out[athlete_id == "peak_active", ou_shift]), 0.002)
+
+  # 3. 40+ veteran: negative age_shift AND negative OU shift -> clear decline
+  expect_lt(out[athlete_id == "vet_40", age_shift], 0)
+  expect_lt(out[athlete_id == "vet_40", ou_shift], 0)
+  expect_lt(out[athlete_id == "vet_40", ability], ab[athlete_id == "vet_40", ability])
+
+  # 4. Long layoff (730d) reverts materially more via OU than peak_active (45d)
+  expect_lt(out[athlete_id == "long_layoff", ou_shift],
+            out[athlete_id == "peak_active", ou_shift])
+
+  # 5. Missing age_now/age_ref gets age_shift == 0 (never fabricated) while still
+  #    receiving exact OU reversion over the 730d layoff
+  expect_equal(out[athlete_id == "no_age_layoff", age_shift], 0)
+  dt_yr <- 730 / 365.25
+  kp <- exp(-max(0, dt_yr - 0.0057) / 40.4694)
+  mu_repl <- -2.45 + (-0.3118) * 0.05
+  expected_ou <- (mu_repl - (-2.28)) * (1 - kp)
+  expect_equal(out[athlete_id == "no_age_layoff", ou_shift], expected_ou, tolerance = 1e-12)
+  expect_equal(out[athlete_id == "no_age_layoff", ability], -2.28 + expected_ou, tolerance = 1e-12)
+
+  # 6. Exact closed-form verification on vet_40 row
+  dt_v <- 120 / 365.25
+  kp_v <- exp(-max(0, dt_v - 0.0057) / 40.4694)
+  ou_v <- (mu_repl - (-2.30)) * (1 - kp_v)
+  age_v <- 0.7226 * (1 - 0.05) * (
+    age_adjustment(41.0, "AT-100Metres-M", ag) -
+      age_adjustment(38.0, "AT-100Metres-M", ag)
+  )
+  expect_equal(out[athlete_id == "vet_40", ability], -2.30 + ou_v + age_v, tolerance = 1e-12)
+})

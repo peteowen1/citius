@@ -9,19 +9,47 @@ fit_aging_curve(
   min_results = 200L,
   k = 6,
   min_density = 0.01,
-  method = c("difference", "centred")
+  method = c("difference", "centred"),
+  period_fe = TRUE,
+  concave = TRUE,
+  lambda_period = 0.006,
+  lambda_d2 = 0.05,
+  lambda_d1 = 0.005
 )
 }
 \arguments{
-\item{results}{Canonical results with an \code{age} column.}
+\item{results}{Canonical results with an \code{age} column (and optionally
+\code{date} for calendar-year period-shock control when
+\code{method = "difference"}).}
 
-\item{min_results}{Minimum results for a family to be fitted.}
+\item{min_results}{Minimum results (or year-on-year pairs for
+\code{method = "difference"}) for a family to be fitted.}
 
-\item{k}{Basis dimension for the age smooth.}
+\item{k}{Basis dimension for the age smooth (used by \code{method = "centred"}).}
 
 \item{min_density}{Minimum share of a family's results that must fall within
 a year of an age for that age to be eligible as the peak. Guards against
 the smoother's drift across the sparse tail being read as a late peak.}
+
+\item{method}{\code{"difference"} (default) fits year-on-year within-athlete
+changes and integrates them; \code{"centred"} subtracts each athlete-event mean
+and fits a GAM directly.}
+
+\item{period_fe}{Logical; when \code{TRUE} (default) and
+\code{method = "difference"}, controls for within-athlete calendar-year period
+shocks via sparse L1-penalized year-to-year transition effects whenever
+multiple birth cohorts are present.}
+
+\item{concave}{Logical; when \code{TRUE} (default) and
+\code{method = "difference"}, constrains the integrated aging curve to be
+smooth and concave.}
+
+\item{lambda_period}{Smooth-L1 penalty weight (on standardized slope scale) on
+calendar-year period shocks.}
+
+\item{lambda_d2}{Second-difference smoothness penalty on knot slopes.}
+
+\item{lambda_d1}{First-difference smoothness penalty on knot slopes.}
 }
 \value{
 An object of class \code{citius_aging}: per-family fitted curves, the age
