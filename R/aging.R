@@ -174,9 +174,32 @@ age_adjustment <- function(age, event_id, aging) {
   for (f in unique(stats::na.omit(family))) {
     cv <- aging$curves[family == f]
     if (!nrow(cv)) next
+    cv <- cv[order(age)]
     idx <- which(family == f & is.finite(age))
     if (!length(idx)) next
-    out[idx] <- stats::approx(cv$age, cv$effect, xout = age[idx], rule = 2)$y
+    a_out <- age[idx]
+    y_out <- stats::approx(cv$age, cv$effect, xout = a_out, rule = 2)$y
+    a_max <- max(cv$age)
+    above <- a_out > a_max
+    if (any(above) && nrow(cv) >= 2L) {
+      # Smooth linear extrapolation of the terminal post-peak decline slope
+      # instead of clamping flat at the upper grid endpoint (~40-50).
+      pk <- if ("peak_age" %in% names(cv) && is.finite(cv$peak_age[1])) {
+        cv$peak_age[1]
+      } else {
+        cv$age[which.max(cv$effect)]
+      }
+      tail_cv <- cv[age >= max(pk, a_max - 5)]
+      if (nrow(tail_cv) < 2L) tail_cv <- utils::tail(cv, 2L)
+      dx <- tail_cv$age - mean(tail_cv$age)
+      denom <- sum(dx^2)
+      slope_hi <- if (denom > 0) sum(dx * (tail_cv$effect - mean(tail_cv$effect))) / denom else 0
+      # Never extrapolate upward beyond the fitted upper age endpoint.
+      slope_hi <- min(0, slope_hi)
+      e_max <- cv$effect[nrow(cv)]
+      y_out[above] <- e_max + slope_hi * (a_out[above] - a_max)
+    }
+    out[idx] <- y_out
   }
   out
 }
@@ -338,65 +361,6 @@ project_ability <- function(ability, aging, max_shift = 0.05) {
       plateau_hi = max(grid$.amid[eff > -0.005]), n = nrow(sub))
   }), fill = TRUE)
   if (!nrow(curves)) return(.empty_aging())
-  peaks <- unique(curves[, .(family, peak_age, peak_identified,
-                             plateau_lo, plateau_hi, n)])
-  structure(list(curves = curves[], peaks = peaks[]), class = "citius_aging")
-}
-
-#' Blend two aging curves
-#'
-#' The centred and first-difference estimators fail in opposite directions.
-#' Centring on an unbalanced panel **under**-corrects the tails; integrating a
-#' fitted slope **over**-corrects them, because integration accumulates error.
-#' Measured on the athletics backtest, the mark bias for athletes aged 20 or
-#' under runs −0.543% under the centred curve and +0.238% under the
-#' first-difference one — the same defect seen from both sides.
-#'
-#' A blend lands between. The weight is a fitted quantity, not a preference:
-#' solving `(1 - w) * bias_centred + w * bias_diff = 0` band by band gives 0.70
-#' at age 20 and under, 0.65 at 20–23 and 0.74 above 32.
-#'
-#' No single scalar can zero every band — the middle bands are negative under
-#' both estimators, so they imply `w > 1`. The weight targets the tails, which is
-#' where the two estimators actually disagree.
-#'
-#' This function applies ONE weight at every age; it does not reproduce the
-#' band-by-band values above. The default `0.7` is the youngest band's.
-#'
-#' @param centred,difference Aging objects from [fit_aging_curve()].
-#' @param weight How far toward `difference` to move, in `[0, 1]`.
-#' @return A `citius_aging` object on the blended curve.
-#' @export
-blend_aging <- function(centred, difference, weight = 0.7) {
-  stopifnot(inherits(centred, "citius_aging"), inherits(difference, "citius_aging"))
-  if (!is.finite(weight) || weight < 0 || weight > 1) {
-    cli::cli_abort("{.arg weight} must lie in [0, 1].")
-  }
-  a <- data.table::as.data.table(centred$curves)
-  b <- data.table::as.data.table(difference$curves)
-  fams <- intersect(unique(a$family), unique(b$family))
-  if (!length(fams)) cli::cli_abort("The two curves share no families.")
-
-  curves <- data.table::rbindlist(lapply(fams, function(f) {
-    ca <- a[family == f]; cb <- b[family == f]
-    # Interpolate both onto a common grid before mixing -- the two estimators
-    # produce grids over different age ranges, and mixing them positionally
-    # would blend age 16 with age 19.
-    lo <- max(min(ca$age), min(cb$age)); hi <- min(max(ca$age), max(cb$age))
-    if (!is.finite(lo) || !is.finite(hi) || hi <= lo) return(NULL)
-    grid <- seq(lo, hi, length.out = 200)
-    ea <- stats::approx(ca$age, ca$effect, xout = grid, rule = 2)$y
-    eb <- stats::approx(cb$age, cb$effect, xout = grid, rule = 2)$y
-    eff <- (1 - weight) * ea + weight * eb
-    pk <- which.max(eff)
-    eff <- eff - eff[pk]
-    data.table::data.table(
-      family = f, age = grid, effect = eff, supported = TRUE,
-      peak_age = grid[pk], peak_identified = pk > 1L && pk < length(grid),
-      plateau_lo = min(grid[eff > -0.005]), plateau_hi = max(grid[eff > -0.005]),
-      n = cb$n[1])
-  }), fill = TRUE)
-  if (!nrow(curves)) cli::cli_abort("Blending produced no curves.")
   peaks <- unique(curves[, .(family, peak_age, peak_identified,
                              plateau_lo, plateau_hi, n)])
   structure(list(curves = curves[], peaks = peaks[]), class = "citius_aging")

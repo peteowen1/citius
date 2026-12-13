@@ -192,3 +192,19 @@ test_that("first differences recover an aging curve that centring flattens", {
   # Sanity: it should not overshoot the planted effect wildly.
   expect_lt(abs(at(dif, 16)), abs(truth16) * 1.5)
 })
+
+test_that("age_adjustment extrapolates post-peak decline smoothly past upper age endpoint", {
+  ag <- fit_aging_curve(synthetic_careers(peak = 26, curvature = 0.0004,
+                                          age_lo = 19, age_hi = 40))
+  a_max <- max(ag$curves[family == "sprint"]$age)
+  e_max <- age_adjustment(a_max, "AT-100Metres-M", ag)
+  e_45  <- age_adjustment(45, "AT-100Metres-M", ag)
+  e_59  <- age_adjustment(59, "AT-100Metres-M", ag)
+  # Smooth linear decline past upper endpoint — NOT flat-clamped at a_max / 45
+  expect_lt(e_45, e_max)
+  expect_lt(e_59, e_45)
+  # Continuity at the upper boundary
+  expect_equal(age_adjustment(a_max + 1e-6, "AT-100Metres-M", ag), e_max, tolerance = 1e-5)
+  # Constant slope beyond a_max: (e_59 - e_45) / 14 == (e_45 - e_max) / (45 - a_max)
+  expect_equal((e_59 - e_45) / 14, (e_45 - e_max) / (45 - a_max), tolerance = 1e-9)
+})

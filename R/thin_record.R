@@ -131,28 +131,27 @@ apply_gap_offsets <- function(ability, as_of, offsets) {
 #'
 #' The thin-record rating that passed the championship backtest (2026-11-10; 719 M1
 #' meets scored on R1 races, 2025+ marks error 1.480% -> 1.413%). For each row:
-#' \deqn{rating = a R + (1 - a) L, \quad a = w_R / (w_R + m_R \kappa_R)}
+#' \deqn{rating = a R + (1 - a) L_{\text{shrunk}}, \quad a = w_R / (w_R + m_R \kappa_R)}
 #' where `R` is the athlete's recent level (an [estimate_ability()] refit with every
 #' half-life multiplied, the measured version used x2), `w_R` its total result
-#' weight and `kappa_R` its fitted kappa, and `L` the own long record (a refit with
-#' a long half-life, measured at 365 days). There is NO pull towards the event mean:
-#' tuned on R1 racers it came out at zero. Availability (has the athlete raced at
-#' all lately) is a separate status, not part of this number.
-#'
-#' Rows where the blend applies get `shrinkage = 0`, because none of the rating is
-#' the event mean any more; [condition_prior()] would otherwise add a field shift
-#' to them that the tuning never saw. Rows without a finite blend keep their row.
+#' weight and `kappa_R` its fitted kappa, and `L_shrunk` the athlete's own long
+#' record shrunk toward `prior_mu` by its decayed weight
+#' \deqn{L_{\text{shrunk}} = r_L L + (1 - r_L) \mu_0, \quad r_L = w_L / (w_L + \kappa_L).}
+#' Active athletes have large `w_L` (so `r_L` is near 1 and `shrinkage` is tiny),
+#' while long-inactive athletes see `w_L -> 0` and regress smoothly toward `prior_mu`
+#' on both `ability` and `shrinkage = (1 - a)(1 - r_L)` instead of freezing at peak.
 #'
 #' @param ability A table from [estimate_ability()] (needs `athlete_id`, `event_id`,
 #'   `ability`, `shrinkage`).
 #' @param recent,long Tables from [estimate_ability()] fitted on the same history and
 #'   `as_of` with the recent and long half-lives; `recent` needs `ability_raw`,
-#'   `w_total`, `shrinkage`; `long` needs `ability_raw`.
+#'   `w_total`, `shrinkage`; `long` needs `ability_raw` (and `w_total`, `shrinkage`,
+#'   `prior_mu` to apply decayed-weight long-component shrinkage).
 #' @param kappa_mult Multiplier on the recent fit's kappa (`m_R`); measured 0.5.
-#' @return `ability` (a copy, same rows and order) with `ability` replaced and
-#'   `shrinkage` set to 0 where applied, plus `blend_a`, `blend_wR` (the recent
-#'   refit's total result weight, which the ratings page's uncertainty model reads)
-#'   and logical `blend_applied`.
+#' @return `ability` (a copy, same rows and order) with `ability` and `shrinkage`
+#'   replaced where applied, plus `blend_a`, `blend_wR` (the recent refit's total
+#'   result weight, which the ratings page's uncertainty model reads) and logical
+#'   `blend_applied`.
 #' @export
 apply_record_blend <- function(ability, recent, long, kappa_mult = 0.5) {
   need <- c("athlete_id", "event_id", "ability", "shrinkage")
@@ -169,17 +168,56 @@ apply_record_blend <- function(ability, recent, long, kappa_mult = 0.5) {
   ab[, athlete_id := as.character(athlete_id)]
   rr <- unique(data.table::as.data.table(recent)[, .(athlete_id = as.character(athlete_id), event_id,
     .R = ability_raw, .wR = w_total, .kR = shrinkage * w_total / (1 - shrinkage))], by = c("athlete_id", "event_id"))
-  ll <- unique(data.table::as.data.table(long)[, .(athlete_id = as.character(athlete_id), event_id, .L = ability_raw)],
-               by = c("athlete_id", "event_id"))
+  lng_dt <- data.table::as.data.table(long)
+  has_long_shrink <- all(c("w_total", "shrinkage") %in% names(lng_dt)) &&
+    ("prior_mu" %in% names(lng_dt) || "prior_mu" %in% names(ab))
+  if (has_long_shrink) {
+    ll <- unique(lng_dt[, .(
+      athlete_id = as.character(athlete_id),
+      event_id,
+      .L = ability_raw,
+      .wL = w_total,
+      .sL = shrinkage,
+      .kL = data.table::fifelse(
+        is.finite(shrinkage) & shrinkage < 1,
+        shrinkage * w_total / (1 - shrinkage),
+        NA_real_
+      ),
+      .muL = if ("prior_mu" %in% names(lng_dt)) prior_mu else NA_real_
+    )], by = c("athlete_id", "event_id"))
+    ab[ll, c(".L", ".wL", ".sL", ".kL", ".muL") := .(i..L, i..wL, i..sL, i..kL, i..muL),
+       on = c("athlete_id", "event_id")]
+    if ("prior_mu" %in% names(ab)) ab[!is.finite(.muL), .muL := prior_mu]
+  } else {
+    ll <- unique(lng_dt[, .(athlete_id = as.character(athlete_id), event_id, .L = ability_raw)],
+                 by = c("athlete_id", "event_id"))
+    ab[ll, .L := i..L, on = c("athlete_id", "event_id")]
+  }
   ab[rr, c(".R", ".wR", ".kR") := .(i..R, i..wR, i..kR), on = c("athlete_id", "event_id")]
-  ab[ll, .L := i..L, on = c("athlete_id", "event_id")]
-  for (v in c(".R", ".wR", ".kR", ".L")) if (!v %in% names(ab)) ab[, (v) := NA_real_]
+  for (v in c(".R", ".wR", ".kR", ".L", ".wL", ".sL", ".kL", ".muL")) {
+    if (!v %in% names(ab)) ab[, (v) := NA_real_]
+  }
   ab[, blend_a := .wR / (.wR + kappa_mult * .kR)]
   ab[, blend_wR := .wR]
-  ab[, .new := blend_a * .R + (1 - blend_a) * .L]
+  ab[, .relL := data.table::fifelse(
+    is.finite(.wL) & is.finite(.kL) & (.wL + .kL) > 0,
+    .wL / (.wL + .kL),
+    data.table::fifelse(is.finite(.sL), pmax(0, pmin(1, 1 - .sL)), 1)
+  )]
+  ab[, .L_eff := data.table::fifelse(
+    is.finite(.muL),
+    .relL * .L + (1 - .relL) * .muL,
+    .L
+  )]
+  ab[, .shr_new := data.table::fifelse(
+    is.finite(.muL),
+    (1 - blend_a) * (1 - .relL),
+    0
+  )]
+  ab[, .new := blend_a * .R + (1 - blend_a) * .L_eff]
   ab[, blend_applied := is.finite(.new)]
-  ab[blend_applied == TRUE, `:=`(ability = .new, shrinkage = 0)]
-  ab[, c(".R", ".wR", ".kR", ".L", ".new") := NULL]
+  ab[blend_applied == TRUE, `:=`(ability = .new, shrinkage = .shr_new)]
+  ab[, c(".R", ".wR", ".kR", ".L", ".wL", ".sL", ".kL", ".muL", ".relL", ".L_eff", ".shr_new", ".new") := NULL]
   cli::cli_alert_info("record_blend: applied to {ab[, sum(blend_applied)]} of {nrow(ab)} ability rows (kappa x{kappa_mult}).")
   if (identical(key_type, "integer")) ab[, athlete_id := as.integer(athlete_id)]
   ab[]

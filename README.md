@@ -96,9 +96,14 @@ interaction, estimated per athlete by `calibrate()`.
 
 ## Status
 
-Early. The ability model and simulator are working and tested against live data.
-Round progression (heats → semis → final), aging curves and calibration
-backtesting are in progress.
+The ability model, simulator, round progression (`R/rounds.R`), aging curves
+(`R/aging.R`), calibration (`R/calibrate.R`) and the Plackett-Luce podium model
+(`R/plackett_luce.R`, model v8, athletics and swimming) are implemented and
+tested against live data. Calibration and backtests are run from the scripts
+in the sibling `citiusdata` repo (`scripts/backtest_athletics.R`,
+`backtest_swimming.R`, `backtest_championships.R`); measured results are in
+`model-card.json` and in the verse-level `docs/reference/backtests.md`.
+What is still open is tracked in the verse-level `NEXT-STEPS.md`.
 
 ## License
 
