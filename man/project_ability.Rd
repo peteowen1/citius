@@ -4,19 +4,50 @@
 \alias{project_ability}
 \title{Project an ability estimate to a different age}
 \usage{
-project_ability(ability, aging, max_shift = 0.05)
+project_ability(
+  ability,
+  aging,
+  max_shift = 0.05,
+  method = c("age", "hybrid_ou_age"),
+  alpha_age = NULL,
+  as_of = NULL,
+  ou_tau = NULL,
+  ou_grace = NULL,
+  ou_mu_repl_z = NULL
+)
 }
 \arguments{
-\item{ability}{A \code{data.table} from \code{\link[=estimate_ability]{estimate_ability()}} with an \code{age_now}
-column giving each athlete's age at the target date, and \code{age_ref} giving
-the mean age of the results the estimate was built from.}
+\item{ability}{A \code{data.table} from \code{\link[=estimate_ability]{estimate_ability()}}.
+For \code{method = "age"}, requires \code{age_now}, \code{age_ref} and
+\code{event_id}. For \code{method = "hybrid_ou_age"}, requires \code{ability}
+and \code{event_id}.}
 
 \item{aging}{A \code{citius_aging} from \code{\link[=fit_aging_curve]{fit_aging_curve()}}.}
 
-\item{max_shift}{Shift size, on the log performance scale, beyond which a
-projection is reported as suspicious. Not a clamp — the shift is still
+\item{max_shift}{Shift size, on the log performance scale, beyond which an
+\code{age_shift} is reported as suspicious. Not a clamp — the shift is still
 applied — but a warning names the usual cause (an \code{age_ref} that is a
 career mean rather than the weighted mean from \code{\link[=estimate_ability]{estimate_ability()}}).}
+
+\item{method}{\code{"age"} (default, pure aging projection) or
+\code{"hybrid_ou_age"} (M6_Hybrid_OU_Age: additive age delta + OU inactivity
+reversion).}
+
+\item{alpha_age}{Multiplier on the age-curve delta. Defaults to \code{1} for
+\code{method = "age"} and \code{0.7226} for \code{method = "hybrid_ou_age"}.}
+
+\item{as_of}{Target \code{Date} for computing inactivity gap
+\code{as_of - last_date}. Used when \code{ou_tau} is finite.}
+
+\item{ou_tau}{OU reversion time constant in years. Defaults to \code{Inf} for
+\code{method = "age"} and \code{40.4694} for \code{method = "hybrid_ou_age"}.}
+
+\item{ou_grace}{Inactivity grace period in years before OU reversion starts.
+Defaults to \code{0} for \code{method = "age"} and \code{0.0057} for
+\code{method = "hybrid_ou_age"}.}
+
+\item{ou_mu_repl_z}{Replacement level in event standard deviations relative to
+\code{prior_mu}. Defaults to \code{-0.3118}.}
 }
 \value{
 \code{ability} with \code{ability} shifted by the age difference and an
