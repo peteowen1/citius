@@ -109,3 +109,47 @@ test_that("estimate_ability opt-in round weighting is inert by default and acts 
   res[, wneg := -1]
   expect_error(estimate_ability(res, as_of = as.Date("2026-07-01"), weight_col = "wneg", adjust_context = FALSE), ">= 0")
 })
+
+test_that("apply_record_blend shrinks inactive long component L toward prior_mu via w_total_long", {
+  prior_mu <- -5.70
+  # Athlete 1: active (high w_R and w_L); Athlete 2: 1.5yr inactive (tiny w_R, moderate w_L);
+  # Athlete 3: multi-year inactive (tiny w_R and tiny w_L -> must regress strongly toward prior_mu).
+  ab <- data.table::data.table(
+    athlete_id = c("active", "lapsed", "retired"),
+    event_id = "AT-1500Metres-M",
+    ability = c(-5.35, -5.45, -5.65),
+    shrinkage = c(0.05, 0.50, 0.95),
+    prior_mu = prior_mu
+  )
+  # Common kappa = 0.25 across all three
+  k_val <- 0.25
+  wR <- c(4.0, 0.05, 0.001)
+  wL <- c(8.0, 0.60, 0.02)
+  rec <- data.table::data.table(
+    athlete_id = ab$athlete_id, event_id = ab$event_id,
+    ability_raw = c(-5.35, -5.35, -5.35),
+    w_total = wR, shrinkage = k_val / (wR + k_val)
+  )
+  lng <- data.table::data.table(
+    athlete_id = ab$athlete_id, event_id = ab$event_id,
+    ability_raw = c(-5.35, -5.35, -5.35),
+    w_total = wL, shrinkage = k_val / (wL + k_val),
+    prior_mu = prior_mu
+  )
+  out <- suppressMessages(apply_record_blend(ab, rec, lng, kappa_mult = 0.5))
+  expect_true(all(out$blend_applied))
+  # Active athlete stays virtually unshrunk near -5.35
+  expect_gt(out$ability[1], -5.355)
+  expect_lt(out$shrinkage[1], 0.01)
+  # Lapsed athlete regresses meaningfully toward prior_mu; retired athlete regresses strongly
+  expect_lt(out$ability[2], out$ability[1])
+  expect_lt(out$ability[3], out$ability[2])
+  expect_lt(abs(out$ability[3] - prior_mu), 0.05)
+  expect_gt(out$shrinkage[3], 0.90)
+  # Exact formula check on lapsed athlete
+  a2 <- wR[2] / (wR[2] + 0.5 * k_val)
+  relL2 <- wL[2] / (wL[2] + k_val)
+  L2_shrunk <- relL2 * (-5.35) + (1 - relL2) * prior_mu
+  expect_equal(out$ability[2], a2 * (-5.35) + (1 - a2) * L2_shrunk, tolerance = 1e-12)
+  expect_equal(out$shrinkage[2], (1 - a2) * (1 - relL2), tolerance = 1e-12)
+})

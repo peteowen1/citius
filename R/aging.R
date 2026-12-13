@@ -174,9 +174,32 @@ age_adjustment <- function(age, event_id, aging) {
   for (f in unique(stats::na.omit(family))) {
     cv <- aging$curves[family == f]
     if (!nrow(cv)) next
+    cv <- cv[order(age)]
     idx <- which(family == f & is.finite(age))
     if (!length(idx)) next
-    out[idx] <- stats::approx(cv$age, cv$effect, xout = age[idx], rule = 2)$y
+    a_out <- age[idx]
+    y_out <- stats::approx(cv$age, cv$effect, xout = a_out, rule = 2)$y
+    a_max <- max(cv$age)
+    above <- a_out > a_max
+    if (any(above) && nrow(cv) >= 2L) {
+      # Smooth linear extrapolation of the terminal post-peak decline slope
+      # instead of clamping flat at the upper grid endpoint (~40-50).
+      pk <- if ("peak_age" %in% names(cv) && is.finite(cv$peak_age[1])) {
+        cv$peak_age[1]
+      } else {
+        cv$age[which.max(cv$effect)]
+      }
+      tail_cv <- cv[age >= max(pk, a_max - 5)]
+      if (nrow(tail_cv) < 2L) tail_cv <- utils::tail(cv, 2L)
+      dx <- tail_cv$age - mean(tail_cv$age)
+      denom <- sum(dx^2)
+      slope_hi <- if (denom > 0) sum(dx * (tail_cv$effect - mean(tail_cv$effect))) / denom else 0
+      # Never extrapolate upward beyond the fitted upper age endpoint.
+      slope_hi <- min(0, slope_hi)
+      e_max <- cv$effect[nrow(cv)]
+      y_out[above] <- e_max + slope_hi * (a_out[above] - a_max)
+    }
+    out[idx] <- y_out
   }
   out
 }
