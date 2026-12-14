@@ -70,3 +70,23 @@ utils::globalVariables(c(
   "race_id", "score", "p_gold_v8", "p_gold_v7", "p_medal_v8", "p_medal_v7", "..keep",
   "competition_id", "perf_z", ".has_lcm", ".z", ".is_fin", ".is_t1", ".d_ord", ".is_maj", ".key"
 ))
+# cross_event_prior.R, altitude.R, vectorized ability/wind/context helpers
+utils::globalVariables(c(
+  "src_event_id", "x_eb", "y_raw", "alpha", "imp_prec", "imp_wmu",
+  ".raw_prec", ".nb_mu", ".n_srcs", ".nb_prec", "transfer_n_sources",
+  ".mu0", ".sb", ".sw", "i..mu0", "i..sb", "i..sw",
+  "i..tf_mu0", "i..tf_sb", "i..tf_sw", ".P0", ".P_prior", ".mu_eb", ".se_eb",
+  "i..nb_prec", "i..nb_mu", "i..n_srcs", "ability_peak", "ability_raw_peak",
+  "sigma_marks", "recent_mean",
+  "alt_m", "ae_id_", ".n", ".alt_rng", "band", ".b1", ".b2", ".b3", ".b4",
+  ".y_dm", ".b1_dm", ".b2_dm", ".b3_dm", ".b4_dm", ".f1", ".f2", ".x1_dm", ".x2_dm",
+  "c1_ev", "c2_ev", "c1_fam", "c2_fam", "i.c_drag_fam", "i.c_hyp_fam",
+  "w_ev", "n_high", "c_drag", "c_hyp", "h0", "c_drag_fam", "c_hyp_fam", "n_fam",
+  "has_cr", "altitude_adj", "altitude_shift",
+  ".off", "e_cell", ".ae_id", "n_g", "pg", ".ae_g", ".w_ok", ".w2_ok", ".wp_ok",
+  ".n_ok", ".w_all2", ".wa_ok", ".wag_ok", ".sw2", ".swp", ".sw_all2",
+  "i..swa", "i..swag", ".wd2", ".swd2", "i..swd2", ".denom_sd", ".wu", ".wud2", "i.s",
+  "sxy_", "sxx_", "syy_", "sxy", "syy", "sd_w", "wdev", "xdev", "xv",
+  ".pm", ".wm", ".xm", ".alt_hi", ".alt_lo", ".ym", ".m1", ".m2", ".m3", ".m4",
+  ".w_ok0", ".wp_ok0", "n_all"
+))

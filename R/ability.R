@@ -1031,12 +1031,18 @@ estimate_context_effects <- function(results, min_cell = 2000L, shrink = TRUE,
   tfam <- if (!is.null(calibration$tier_family)) calibration$tier_family
           else ctx$tier_family
   if (!is.null(rfam) && nrow(rfam)) {
-    k <- match(paste(fam_c, rc), paste(rfam$family, rfam$round_class))
-    r_adj[!is.na(k)] <- rfam$offset[k[!is.na(k)]]
+    rf_k <- data.table::as.data.table(rfam)[, .(family, round_class, .off = offset)]
+    .ro <- rf_k[data.table::data.table(family = fam_c, round_class = rc),
+                on = .(family, round_class), .off]
+    hit <- !is.na(.ro)
+    if (any(hit)) r_adj[hit] <- .ro[hit]
   }
   if (!is.null(tfam) && nrow(tfam)) {
-    k <- match(paste(fam_c, tc), paste(tfam$family, tfam$tier_class))
-    t_adj[!is.na(k)] <- tfam$offset[k[!is.na(k)]]
+    tf_k <- data.table::as.data.table(tfam)[, .(family, tier_class, .off = offset)]
+    .to <- tf_k[data.table::data.table(family = fam_c, tier_class = tc),
+                on = .(family, tier_class), .off]
+    hit <- !is.na(.to)
+    if (any(hit)) t_adj[hit] <- .to[hit]
   }
 
   # The event's own offset wins over its family's, for the same reason the
@@ -1048,12 +1054,18 @@ estimate_context_effects <- function(results, min_cell = 2000L, shrink = TRUE,
   teve <- if (!is.null(calibration$tier_event)) calibration$tier_event
           else ctx$tier_event
   if (!is.null(reve) && nrow(reve)) {
-    k <- match(paste(dt$event_id, rc), paste(reve$event_id, reve$round_class))
-    r_adj[!is.na(k)] <- reve$offset[k[!is.na(k)]]
+    re_k <- data.table::as.data.table(reve)[, .(event_id, round_class, .off = offset)]
+    .ro <- re_k[data.table::data.table(event_id = dt$event_id, round_class = rc),
+                on = .(event_id, round_class), .off]
+    hit <- !is.na(.ro)
+    if (any(hit)) r_adj[hit] <- .ro[hit]
   }
   if (!is.null(teve) && nrow(teve)) {
-    k <- match(paste(dt$event_id, tc), paste(teve$event_id, teve$tier_class))
-    t_adj[!is.na(k)] <- teve$offset[k[!is.na(k)]]
+    te_k <- data.table::as.data.table(teve)[, .(event_id, tier_class, .off = offset)]
+    .to <- te_k[data.table::data.table(event_id = dt$event_id, tier_class = tc),
+                on = .(event_id, tier_class), .off]
+    hit <- !is.na(.to)
+    if (any(hit)) t_adj[hit] <- .to[hit]
   }
   dt[, perf := perf - unname(r_adj) - unname(t_adj)]
 
@@ -1142,9 +1154,9 @@ estimate_context_effects <- function(results, min_cell = 2000L, shrink = TRUE,
         rr[, .rcl := .round_class(if ("round" %in% names(rr)) round else NA_character_)]
         rr[, .tcl := .tier_class(if ("tier" %in% names(rr)) tier else NA_character_)]
       }
-      ex <- data.table::as.data.table(rs$expected)
-      e_cell <- ex$e_cell[match(paste(rr$event_id, rr$.tcl, rr$.rcl, sep = "|"),
-                                paste(ex$event_id, ex$tier_class, ex$round_class, sep = "|"))]
+      ex <- data.table::as.data.table(rs$expected)[, .(event_id, tier_class, round_class, e_cell)]
+      e_cell <- ex[data.table::data.table(event_id = rr$event_id, tier_class = rr$.tcl, round_class = rr$.rcl),
+                   on = .(event_id, tier_class, round_class), e_cell]
       if (any(!is.finite(e_cell))) {
         evm <- rr[, .(m = mean(c_r, na.rm = TRUE)), by = event_id]
         fb <- evm$m[match(rr$event_id, evm$event_id)]
@@ -1349,45 +1361,44 @@ estimate_context_effects <- function(results, min_cell = 2000L, shrink = TRUE,
   if (!is.null(calibration$altitude) && NROW(calibration$altitude) &&
       "alt_m" %in% names(dt)) {
     .alt_tbl <- data.table::as.data.table(calibration$altitude)
-    .fam_of  <- citius_events()[, c("event_id", "family", "sex")]
-    .fi      <- match(dt$event_id, .fam_of$event_id)
-    .fam_vec <- .fam_of$family[.fi]
-    .sex_vec <- .fam_of$sex[.fi]
-    .band_vec <- .altitude_band(dt$alt_m)
-    # A venue with no elevation is left alone, never imputed to sea level: an
-    # unknown altitude and a known <200m are different facts, and treating the
-    # first as the second would silently "correct" every unmatched venue as if
-    # it were confirmed sea-level. .altitude_band() already returns NA for a
-    # non-finite alt_m, so this key simply fails to match, same effect as the
-    # existing "unfitted family gets 0" fallback below.
-    .key   <- paste(.fam_vec, .sex_vec, ifelse(has_cr, "TRUE", "FALSE"), .band_vec)
-    .tkey  <- paste(.alt_tbl$family, .alt_tbl$sex,
-                    ifelse(.alt_tbl$has_cr, "TRUE", "FALSE"), .alt_tbl$band)
-    .mi     <- match(.key, .tkey)
-    .a_beta <- .alt_tbl$beta[.mi]
-    .a_beta[!is.finite(.a_beta)] <- 0
-    # A join that resolves NOTHING is a wiring failure, and without this line it
-    # is byte-identical to the intended no-op: every beta NA, every NA coerced
-    # to 0, nothing adjusted, nothing said. Rename a family string or store
-    # has_cr as NA and the layer goes quietly inert -- the same shape as the
-    # column that sat 100% empty for months here.
-    #
-    # Only TOTAL failure warns. A partial miss is by design (an unfitted cell
-    # gets 0 -- <200m always does, by construction, and a thin family/sex/band
-    # combination that never cleared MIN_PAIRS does too), and this function
-    # runs inside backtest loops, so warning on the normal case would be noise
-    # that teaches everyone to ignore it. Checking the match index rather than
-    # the beta matters: a band legitimately at beta=0 (the reference, or zeroed
-    # for |t| < 3) still MATCHES, and testing `any(beta != 0)` would cry wolf
-    # on a dt holding only sea-level races.
-    if (length(.mi) && all(is.na(.mi))) {
-      warning("calibration$altitude matched no rows -- its family/sex/has_cr/",
-              "band keys do not align with this data, so the altitude ",
-              "adjustment is silently doing nothing.", call. = FALSE)
+    if (all(c("c_drag", "c_hyp") %in% names(.alt_tbl))) {
+      # Continuous air-density + hypoxia physics model from fit_altitude_effect()
+      .a_beta <- altitude_effect(dt$alt_m, dt$event_id, .alt_tbl, has_cr = has_cr)
+      .ev_ok <- ("event_id" %in% names(.alt_tbl) && any(dt$event_id %in% .alt_tbl$event_id))
+      .fam_of <- .citius_event_registry[, c("event_id", "family", "sex")]
+      .fi <- match(dt$event_id, .fam_of$event_id)
+      .fam_ok <- all(c("family", "sex") %in% names(.alt_tbl)) &&
+        any(.fam_of$family[.fi] %in% .alt_tbl$family)
+      if (nrow(dt) && !.ev_ok && !.fam_ok) {
+        warning("calibration$altitude matched no rows -- its event_id/family/sex ",
+                "keys do not align with this data, so the altitude ",
+                "adjustment is silently doing nothing.", call. = FALSE)
+      }
+      dt[, perf := perf - .a_beta]
+    } else {
+      .fam_of  <- .citius_event_registry[, c("event_id", "family", "sex")]
+      .fi      <- match(dt$event_id, .fam_of$event_id)
+      .fam_vec <- .fam_of$family[.fi]
+      .sex_vec <- .fam_of$sex[.fi]
+      .band_vec <- .altitude_band(dt$alt_m)
+      # Keyed join instead of match(paste(...)) avoids allocating millions of
+      # strings on corpus-sized histories (same pattern as calibration$season).
+      .ak <- .alt_tbl[, .(family, sex, has_cr = as.logical(has_cr) %in% TRUE,
+                          band, .a_beta = beta, .matched = TRUE)]
+      .lk <- data.table::data.table(family = .fam_vec, sex = .sex_vec,
+                                    has_cr = has_cr, band = .band_vec)
+      .res_a <- .ak[.lk, on = .(family, sex, has_cr, band), nomatch = NA]
+      .a_beta <- .res_a$.a_beta
+      .a_beta[!is.finite(.a_beta)] <- 0
+      if (nrow(dt) && !any(.res_a$.matched %in% TRUE)) {
+        warning("calibration$altitude matched no rows -- its family/sex/has_cr/",
+                "band keys do not align with this data, so the altitude ",
+                "adjustment is silently doing nothing.", call. = FALSE)
+      }
+      # No km multiplier: beta IS the level effect of the band, already relative
+      # to <200m, not a per-km rate to scale.
+      dt[, perf := perf - .a_beta]
     }
-    # No km multiplier: beta IS the level effect of the band, already relative
-    # to <200m, not a per-km rate to scale.
-    dt[, perf := perf - .a_beta]
   }
 
   # Race momentum: an exponentially decayed count of recent race days. Same
@@ -1731,7 +1742,7 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
   dt[, .rhl := .event_param(event_id, races_half_life, "races_half_life", Inf)]
   if (any(is.finite(dt$.rhl) & dt$.rhl > 0)) {
     data.table::setorder(dt, athlete_id, event_id, -date)
-    dt[, .k := seq_len(.N) - 1L, by = .(athlete_id, event_id)]
+    dt[, .k := data.table::rowid(athlete_id, event_id) - 1L]
     dt[is.finite(.rhl) & .rhl > 0, w := w * 0.5^(.k / .rhl)]
     dt[, .k := NULL]
   }
@@ -1746,39 +1757,59 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
   # `!= 0`, so the fitted number and the applied number silently diverged.
   # Found by silent-failure-hunter review, 2026-09-08.
   if (any(dt$.pg != 0, na.rm = TRUE)) {
-    dt[, .q := data.table::frank(perf, ties.method = "first") / .N, by = .(athlete_id, event_id)]
+    # Single global stable radix sort instead of calling data.table::frank()
+    # once per athlete-event group (which cost 44.5% of estimate_ability()
+    # runtime on 1.53M rows). Bit-identical to frank(perf, ties.method = "first") / .N
+    # while leaving dt's row order untouched.
+    dt[, .ae_id := .GRP, by = .(athlete_id, event_id)]
+    .o_pg <- order(dt$.ae_id, dt$perf, method = "radix")
+    .g_ord <- dt$.ae_id[.o_pg]
+    .nr_dt <- nrow(dt)
+    .st <- which(c(TRUE, .g_ord[-1L] != .g_ord[-.nr_dt]))
+    .sz <- diff(c(.st, .nr_dt + 1L))
+    .rk_ord <- seq_len(.nr_dt) - rep.int(.st - 1L, .sz)
+    .n_ord  <- rep.int(.sz, .sz)
+    .q_vec  <- numeric(.nr_dt)
+    .q_vec[.o_pg] <- .rk_ord / .n_ord
+    dt[, .q := .q_vec]
     dt[.pg != 0, w := w * (.q^.pg)]
-    # WEIGHT CONCENTRATION CHECK. `.q` is a rank quantile in (0, 1], so it can
-    # never be 0 and `.q^.pg` can never be Inf -- but for NEGATIVE gamma the
-    # worst mark's weight grows as (1/N)^gamma, which is unbounded in the
-    # athlete's own race count. Sized 2026-09-09 against the corpus: the longest
-    # per-athlete-event history is 586 marks, where gamma -0.5 gives the worst
-    # mark 17x the median weight, -1.0 gives 293x and -1.5 (the edge of
-    # fit_event_params.R's own sweep grid) gives ~5,000x. Deployed values are
-    # mild today (only two events negative, worst ratio ~4.85x), so this is
-    # insurance against a future refit landing a steep negative gamma on a
-    # high-count event, where one injury race or bad data point would quietly
-    # dominate an athlete's whole estimate. Warn rather than clip: silently
-    # capping would hide the fit that produced it.
-    # MEASURE peak_gamma'S OWN CONTRIBUTION, not the total weight. `w` already
-    # carries recency and precision, and at a 341-day half-life a twelve-year-old
-    # mark is ~7,000x lighter than a recent one before peak_gamma touches it --
-    # so a total-weight ratio fires on ordinary decay and cries wolf. The factor
-    # applied here is .q^.pg, and that is what needs bounding.
-    # Corrected 2026-09-09, same day the guard was added: it fired at 115,742x
-    # on a promotion run where the real peak_gamma spread was benign.
-    .conc <- dt[.pg != 0 & is.finite(w), if (.N > 2L)
-                  max(.q^.pg) / stats::median(.q^.pg) else NA_real_,
-                by = .(athlete_id, event_id)]
-    .bad <- .conc[is.finite(V1) & V1 > 50]
-    if (nrow(.bad)) {
-      cli::cli_warn(c(
-        "!" = "peak_gamma: {nrow(.bad)} athlete-event group{?s} have one mark carrying
-               over 50x the median weight (max {round(max(.bad$V1))}x).",
-        "i" = "A single result may be dominating those ability estimates. Check the
-               fitted peak_gamma for {.val {utils::head(unique(.bad$event_id), 3)}}."))
+
+    # WEIGHT CONCENTRATION CHECK (closed-form on (n, pg) instead of 258k
+    # per-group stats::median() calls: .q is strictly {1/n, 2/n, ..., n/n}
+    # whenever every row in the group has finite w, and we fall back to the
+    # exact per-group check only if any row has non-finite w).
+    .pg_sub <- dt[.pg != 0 & is.finite(w)]
+    if (nrow(.pg_sub)) {
+      if (nrow(.pg_sub) == nrow(dt[.pg != 0])) {
+        .conc <- .pg_sub[, .(n_g = .N, pg = data.table::first(.pg),
+                             event_id = data.table::first(event_id)),
+                         by = .ae_id][n_g > 2L]
+        if (nrow(.conc)) {
+          .conc[, V1 := {
+            hi <- ifelse(pg > 0, 1, (1 / n_g)^pg)
+            odd <- (n_g %% 2L) == 1L
+            k1 <- ifelse(odd, (n_g + 1L) / 2, n_g / 2)
+            k2 <- ifelse(odd, k1, k1 + 1)
+            med <- ifelse(odd, (k1 / n_g)^pg, 0.5 * ((k1 / n_g)^pg + (k2 / n_g)^pg))
+            hi / med
+          }]
+        }
+      } else {
+        .conc <- .pg_sub[, if (.N > 2L)
+          .(V1 = max(.q^.pg) / stats::median(.q^.pg), event_id = data.table::first(event_id))
+          else .(V1 = NA_real_, event_id = data.table::first(event_id)),
+          by = .ae_id]
+      }
+      .bad <- .conc[is.finite(V1) & V1 > 50]
+      if (nrow(.bad)) {
+        cli::cli_warn(c(
+          "!" = "peak_gamma: {nrow(.bad)} athlete-event group{?s} have one mark carrying
+                 over 50x the median weight (max {round(max(.bad$V1))}x).",
+          "i" = "A single result may be dominating those ability estimates. Check the
+                 fitted peak_gamma for {.val {utils::head(unique(.bad$event_id), 3)}}."))
+      }
     }
-    dt[, .q := NULL]
+    dt[, c(".q", ".ae_id") := NULL]
   }
   dt[, .pg := NULL]
 
@@ -1866,7 +1897,7 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
   rr <- dt[, .(athlete_id, event_id, date, perf_raw)]
   if (!is.null(only)) rr <- rr[as.character(athlete_id) %in% as.character(only)]
   data.table::setorder(rr, athlete_id, event_id, -date)
-  rr[, .rk := seq_len(.N), by = .(athlete_id, event_id)]
+  rr[, .rk := data.table::rowid(athlete_id, event_id)]
   .rec <- rr[.rk <= 5L, .(recent_mean = mean(perf_raw), n_recent = .N),
              by = .(athlete_id, event_id)][n_recent >= 3L]
   .rec[, athlete_id := as.character(athlete_id)]
@@ -1893,21 +1924,28 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
   }
   dt[, .trim := .event_param(event_id, trim_tactical, "trim_tactical", 0.25)]
   if (any(dt$.trim > 0)) {
-    # Vectorised rank-and-filter, not `.SD[...]` per group. The `.SD` form made
-    # data.table materialise a sub-table for every athlete-event group and cost
-    # 74% of this function's runtime; the work itself is just "drop the worst
-    # k marks", which needs no sub-table at all.
-    dt[, .keep := TRUE]
-    dt[tactical == TRUE & .trim > 0, .grp_n := .N, by = .(athlete_id, event_id)]
-    dt[tactical == TRUE & .trim > 0 & .grp_n >= 4L,
-       .rk := data.table::frank(perf, ties.method = "first"),
-       by = .(athlete_id, event_id)]
-    # frank is ascending and perf is oriented so higher is better: rank 1 is the
-    # worst mark, which is what the tactical trim removes.
-    dt[tactical == TRUE & .trim > 0 & .grp_n >= 4L,
-       .keep := .rk > floor(.grp_n * .trim)]
-    dt <- dt[.keep == TRUE]
-    dt[, c(".keep", ".grp_n", ".rk") := NULL]
+    # Single global stable radix sort on tactical rows instead of calling
+    # data.table::frank() once per athlete-event group. Bit-identical to
+    # frank(perf, ties.method = "first") while leaving row order untouched.
+    .t_idx <- which(dt$tactical == TRUE & dt$.trim > 0)
+    if (length(.t_idx)) {
+      .sub_t <- dt[.t_idx, .(athlete_id, event_id, perf, .trim)]
+      .sub_t[, .gid := .GRP, by = .(athlete_id, event_id)]
+      .o_t <- order(.sub_t$.gid, .sub_t$perf, method = "radix")
+      .g_t <- .sub_t$.gid[.o_t]
+      .nt  <- length(.t_idx)
+      .st_t <- which(c(TRUE, .g_t[-1L] != .g_t[-.nt]))
+      .sz_t <- diff(c(.st_t, .nt + 1L))
+      .rk_t <- integer(.nt); .ng_t <- integer(.nt)
+      .rk_t[.o_t] <- seq_len(.nt) - rep.int(.st_t - 1L, .sz_t)
+      .ng_t[.o_t] <- rep.int(.sz_t, .sz_t)
+      .drop_t <- .ng_t >= 4L & .rk_t <= floor(.ng_t * .sub_t$.trim)
+      if (any(.drop_t)) {
+        .keep_all <- rep(TRUE, nrow(dt))
+        .keep_all[.t_idx[.drop_t]] <- FALSE
+        dt <- dt[.keep_all]
+      }
+    }
   }
   dt[, .trim := NULL]
 
@@ -1951,14 +1989,18 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
           ability_raw = .asymmetric_huber_mean(perf, w, sig_target = sig_ref, k = 2.5))
       }, by = .(athlete_id, event_id)]
       cnts <- dt[, .(n_all = .N), by = .(athlete_id, event_id)]
+      k_ids_pre <- if (is.null(sigma_k)) unique(as.character(cnts[n_all >= 10L]$athlete_id)) else NULL
       pri <- merge(pri, cnts, by = c("athlete_id", "event_id"), all.x = TRUE)
       pri[, n := n_all][, n_all := NULL]
     } else {
-      sums <- dt[w > 0, .(.sw = sum(w), .swp = sum(w * perf)),
-                 by = .(athlete_id, event_id)]
-      cnts <- dt[, .(n = .N), by = .(athlete_id, event_id)]
-      pri <- merge(cnts, sums, by = c("athlete_id", "event_id"), all.x = TRUE)
-      pri[, ability_raw := .swp / .sw]
+      .ok_w0 <- is.finite(dt$w) & dt$w > 0
+      dt[, .w_ok0  := data.table::fifelse(.ok_w0, w, 0)]
+      dt[, .wp_ok0 := .w_ok0 * perf]
+      pri <- dt[, .(n = .N, .sw = sum(.w_ok0), .swp = sum(.wp_ok0)),
+                by = .(athlete_id, event_id)]
+      dt[, c(".w_ok0", ".wp_ok0") := NULL]
+      k_ids_pre <- if (is.null(sigma_k)) unique(as.character(pri[n >= 10L]$athlete_id)) else NULL
+      pri[, ability_raw := data.table::fifelse(.sw > 0, .swp / .sw, NA_real_)]
     }
     # Same filter the full path applies before computing the priors, so the
     # population behind prior_mu matches exactly.
@@ -1983,9 +2025,7 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
     # and dropping them takes the expensive per-group body down to the entrants
     # alone.
     if (is.null(sigma_k)) {
-      n_by <- dt[, .(n = .N), by = .(athlete_id, event_id)]
-      k_ids <- unique(as.character(n_by[n >= 10L]$athlete_id))
-      dt <- dt[as.character(athlete_id) %in% union(keep_ids, k_ids)]
+      dt <- dt[as.character(athlete_id) %in% union(keep_ids, k_ids_pre)]
     } else {
       dt <- dt[as.character(athlete_id) %in% keep_ids]
     }
@@ -1997,40 +2037,137 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
   # `only` restriction. Attached as attr(result, "rows"); costs nothing when off.
   .rows_out <- if (isTRUE(return_rows)) data.table::copy(dt[, intersect(
     c("athlete_id", "event_id", "date", "round", "race_key", "place", "mark", "perf", "w"), names(dt)), with = FALSE]) else NULL
-  ab <- dt[, {
-    ok <- w > 0
-    mu <- if (sum(ok)) {
-      if (isTRUE(robust_location) && !isTRUE(decouple_peak)) {
+  if (!isTRUE(robust_location) && !isTRUE(decouple_peak)) {
+    # Vectorised GForce aggregation + single-sort weighted upper SD (fast path
+    # for the standard deployed config, mathematically identical to <1e-14).
+    dt[, .ae_g := .GRP, by = .(athlete_id, event_id)]
+    .ok_w <- is.finite(dt$w) & dt$w > 0
+    dt[, .w_ok   := data.table::fifelse(.ok_w, w, 0)]
+    dt[, .w2_ok  := .w_ok * .w_ok]
+    dt[, .wp_ok  := .w_ok * perf]
+    dt[, .n_ok   := as.integer(.ok_w)]
+    dt[, .w_all2 := w * w]
+    .has_age <- "age" %in% names(dt)
+    if (.has_age) {
+      .ok_a <- .ok_w & !is.na(dt$age)
+      dt[, .wa_ok  := data.table::fifelse(.ok_a, w, 0)]
+      dt[, .wag_ok := data.table::fifelse(.ok_a, w * age, 0)]
+    }
+
+    ab <- dt[, .(
+      athlete_id = data.table::first(athlete_id),
+      event_id   = data.table::first(event_id),
+      .sw        = sum(.w_ok),
+      .sw2       = sum(.w2_ok),
+      .swp       = sum(.wp_ok),
+      .n_ok      = sum(.n_ok),
+      n          = .N,
+      w_total    = sum(w),
+      .sw_all2   = sum(.w_all2),
+      cv_prior   = data.table::first(cv_prior),
+      last_date  = max(date, na.rm = TRUE)
+    ), by = .ae_g]
+    ab[, ability_raw := data.table::fifelse(.sw > 0, .swp / .sw, NA_real_)]
+    ab[, n_eff := (w_total * w_total) / .sw_all2]
+
+    if (.has_age) {
+      .ag <- dt[, .(.swa = sum(.wa_ok), .swag = sum(.wag_ok)), by = .ae_g]
+      ab[.ag, age_ref := data.table::fifelse(i..swa > 0, i..swag / i..swa, NA_real_), on = ".ae_g"]
+    } else {
+      ab[, age_ref := NA_real_]
+    }
+
+    # Exact weighted SD via GForce (needs .mu attached back by integer .ae_g)
+    .mu_lut <- ab$ability_raw
+    dt[, .wd2 := .w_ok * (perf - .mu_lut[.ae_g])^2]
+    .sd_dt <- dt[, .(.swd2 = sum(.wd2)), by = .ae_g]
+    ab[.sd_dt, .swd2 := i..swd2, on = ".ae_g"]
+    ab[, .denom_sd := .sw - .sw2 / .sw]
+    ab[, sigma_raw := data.table::fifelse(
+      .n_ok >= 2L & .sw > 0 & is.finite(.denom_sd) & .denom_sd > 0 & is.finite(.swd2) & .swd2 >= 0,
+      sqrt(pmax(.swd2, 0) / pmax(.denom_sd, .Machine$double.xmin)),
+      NA_real_
+    )]
+
+    # Exact .weighted_upper_sd via one global stable sort + flat scalar ECDF pass
+    ab[, sigma_rob := NA_real_]
+    .elig <- which(.ok_w & ab$.n_ok[dt$.ae_g] >= 3L)
+    if (length(.elig)) {
+      .g_e <- dt$.ae_g[.elig]
+      .x_e <- dt$perf[.elig]
+      .w_e <- dt$w[.elig]
+      .o_e <- order(.g_e, .x_e, method = "radix")
+      .g_o <- .g_e[.o_e]
+      .x_o <- .x_e[.o_e]
+      .w_o <- .w_e[.o_e]
+      .m_e <- length(.o_e)
+      .sw_lut <- ab$.sw
+      .med_lut <- rep(NA_real_, nrow(ab))
+      .cur_g <- -1L; .cw <- 0; .hw <- 0; .found <- FALSE
+      for (.ii in seq_len(.m_e)) {
+        .gi <- .g_o[.ii]
+        if (.gi != .cur_g) {
+          .cur_g <- .gi; .cw <- 0; .hw <- 0.5 * .sw_lut[.gi]; .found <- FALSE
+        }
+        .cw <- .cw + .w_o[.ii]
+        if (!.found && .cw >= .hw) {
+          .med_lut[.gi] <- .x_o[.ii]
+          .found <- TRUE
+        }
+      }
+      .dev_o <- .x_o - .med_lut[.g_o]
+      .up <- is.finite(.dev_o) & .dev_o > 0
+      if (any(.up)) {
+        .up_dt <- data.table::data.table(
+          .ae_g = .g_o[.up],
+          .wu   = .w_o[.up],
+          .wud2 = .w_o[.up] * (.dev_o[.up]^2)
+        )
+        .rob <- .up_dt[, .(s = sqrt(sum(.wud2) / sum(.wu))), by = .ae_g]
+        .rob[!is.finite(s) | s <= 0, s := NA_real_]
+        ab[.rob, sigma_rob := i.s, on = ".ae_g"]
+      }
+    }
+    ab[, c(".ae_g", ".sw", ".sw2", ".swp", ".n_ok", ".sw_all2", ".swd2", ".denom_sd") := NULL]
+    .tmp_cols <- intersect(c(".ae_g", ".w_ok", ".w2_ok", ".wp_ok", ".n_ok",
+                             ".w_all2", ".wa_ok", ".wag_ok", ".wd2"), names(dt))
+    if (length(.tmp_cols)) dt[, (.tmp_cols) := NULL]
+  } else {
+    ab <- dt[, {
+      ok <- w > 0
+      mu <- if (sum(ok)) {
+        if (isTRUE(robust_location) && !isTRUE(decouple_peak)) {
+          sig_ref <- data.table::first(cv_prior)
+          if (!is.finite(sig_ref) || sig_ref <= 0) sig_ref <- .CITIUS_FALLBACK_CV
+          .asymmetric_huber_mean(perf[ok], w[ok], sig_target = sig_ref, k = 2.5)
+        } else {
+          stats::weighted.mean(perf[ok], w[ok])
+        }
+      } else NA_real_
+
+      mu_peak <- if (sum(ok) && isTRUE(decouple_peak)) {
         sig_ref <- data.table::first(cv_prior)
         if (!is.finite(sig_ref) || sig_ref <= 0) sig_ref <- .CITIUS_FALLBACK_CV
         .asymmetric_huber_mean(perf[ok], w[ok], sig_target = sig_ref, k = 2.5)
-      } else {
-        stats::weighted.mean(perf[ok], w[ok])
-      }
-    } else NA_real_
+      } else mu
 
-    mu_peak <- if (sum(ok) && isTRUE(decouple_peak)) {
-      sig_ref <- data.table::first(cv_prior)
-      if (!is.finite(sig_ref) || sig_ref <= 0) sig_ref <- .CITIUS_FALLBACK_CV
-      .asymmetric_huber_mean(perf[ok], w[ok], sig_target = sig_ref, k = 2.5)
-    } else mu
-
-    s  <- .weighted_sd(perf[ok], w[ok])
-    s_rob <- .weighted_upper_sd(perf[ok], w[ok])
-    a_ref <- if ("age" %in% names(.SD) && sum(ok & !is.na(age))) {
-      stats::weighted.mean(age[ok & !is.na(age)], w[ok & !is.na(age)])
-    } else NA_real_
-    .(ability_raw      = mu,
-      ability_raw_peak = mu_peak,
-      sigma_raw        = s,
-      sigma_rob        = s_rob,
-      n                = .N,
-      w_total          = sum(w),
-      n_eff            = sum(w)^2 / sum(w^2),
-      age_ref          = a_ref,
-      cv_prior         = data.table::first(cv_prior),
-      last_date        = max(date, na.rm = TRUE))
-  }, by = .(athlete_id, event_id)]
+      s  <- .weighted_sd(perf[ok], w[ok])
+      s_rob <- .weighted_upper_sd(perf[ok], w[ok])
+      a_ref <- if ("age" %in% names(.SD) && sum(ok & !is.na(age))) {
+        stats::weighted.mean(age[ok & !is.na(age)], w[ok & !is.na(age)])
+      } else NA_real_
+      .(ability_raw      = mu,
+        ability_raw_peak = mu_peak,
+        sigma_raw        = s,
+        sigma_rob        = s_rob,
+        n                = .N,
+        w_total          = sum(w),
+        n_eff            = sum(w)^2 / sum(w^2),
+        age_ref          = a_ref,
+        cv_prior         = data.table::first(cv_prior),
+        last_date        = max(date, na.rm = TRUE))
+    }, by = .(athlete_id, event_id)]
+  }
 
   ab <- ab[n >= min_results & !is.na(ability_raw)]
   if (!nrow(ab)) return(.empty_ability())
@@ -2457,7 +2594,7 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
 #' @seealso [estimate_ability()]
 #' @export
 condition_prior <- function(ability, field = NULL, weight = 1) {
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
   if (!all(c("ability_raw", "shrinkage", "prior_mu") %in% names(ab))) {
     cli::cli_abort("{.arg ability} must come from {.fn estimate_ability} and carry {.field ability_raw}, {.field shrinkage} and {.field prior_mu}.")
   }
@@ -2607,14 +2744,14 @@ condition_prior <- function(ability, field = NULL, weight = 1) {
 #' @seealso [estimate_ability()]
 #' @export
 apply_momentum <- function(ability, momentum, calibration) {
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
   if (is.null(calibration$momentum) || !nrow(calibration$momentum)) return(ab[])
   if (!nrow(ab)) return(ab[])
   mv <- if (is.numeric(momentum)) {
     data.table::data.table(athlete_id = names(momentum),
                            momentum_now = as.numeric(momentum))
   } else {
-    m <- data.table::copy(data.table::as.data.table(momentum))
+    m <- .one_copy_dt(momentum)
     # Accept either column name. setnames() errors when `old` is zero-length, so
     # it cannot be used as a soft rename however tempting `skip_absent` looks.
     if (!"momentum_now" %in% names(m) && "momentum" %in% names(m)) {

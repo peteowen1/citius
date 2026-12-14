@@ -59,8 +59,9 @@ fit_venue_effect <- function(results, venue_col = "comp_name", min_n = 15L) {
     dt[, d_ := perf - ven_eff]
     dt[, ath_eff := mean(d_), by = ae_id_]
     dt[, d_ := perf - ath_eff]
-    new <- dt[, .(ve = mean(d_)), by = vn_id_]
-    dt <- merge(dt, new, by = "vn_id_", all.x = TRUE, sort = FALSE)
+    # In-place grouped update via GForce rather than rebuilding the full table
+    # via merge() on every sweep (same fix as fit_context_effect()).
+    dt[, ve := mean(d_), by = vn_id_]
     delta <- max(abs(dt$ve - dt$ven_eff), na.rm = TRUE)
     dt[, ven_eff := ve][, ve := NULL]
     if (is.finite(delta) && delta < 1e-9) break

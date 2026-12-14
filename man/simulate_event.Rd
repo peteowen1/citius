@@ -16,7 +16,9 @@ simulate_event(
   condition_prior_weight = 0,
   seed = NULL,
   context = NULL,
-  sensitivity_scale = NULL
+  sensitivity_scale = NULL,
+  compute_rank = TRUE,
+  compute_perf_std = TRUE
 )
 }
 \arguments{
@@ -70,6 +72,12 @@ sensitivities. \code{NULL} (the default) divides by the field mean, so the
 field-average response is exactly 1 -- see \code{\link[=condition_sensitivity]{condition_sensitivity()}}. Set
 it only to pin that normalisation to a \emph{different} field than the one
 simulated, as \code{\link[=rating_medal_chance]{rating_medal_chance()}} does.}
+
+\item{compute_rank}{Logical; when \code{TRUE} (default), computes the simulated
+rank matrix. Set to \code{FALSE} when only raw performance draws are needed.}
+
+\item{compute_perf_std}{Logical; when \code{TRUE} (default), builds the
+auxiliary mark-distribution matrix \code{perf_std} when mark columns are present.}
 }
 \value{
 An object of class \code{citius_sim}: a list with the raw \code{perf} matrix

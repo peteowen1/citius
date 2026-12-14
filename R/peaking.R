@@ -36,7 +36,7 @@ apply_peaking_velocity <- function(ability,
                                    lookback_days = 365L,
                                    pseudo_n = 3.0,
                                    beta = 0.50) {
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
   if (nrow(ab) == 0L || !is.finite(beta) || beta == 0) {
     ab[, peaking_delta := 0.0]
     return(ab)
@@ -127,7 +127,7 @@ apply_v7_calibration_defaults <- function(calibration,
   cal$form_sd <- as.numeric(form_sd)
   if (identical(sport, "swimming") && !is.null(cal$events) &&
       "sigma_within" %in% names(cal$events) && !isTRUE(cal$v7_swim_scaled)) {
-    ev <- data.table::copy(data.table::as.data.table(cal$events))
+    ev <- .one_copy_dt(cal$events)
     ev[, sigma_within := sigma_within * as.numeric(swim_sigma_scale)]
     cal$events <- ev
     cal$v7_swim_scaled <- TRUE

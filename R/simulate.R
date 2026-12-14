@@ -182,6 +182,10 @@ condition_sensitivity <- function(ability, event_id, calibration = NULL) {
 #'   field-average response is exactly 1 -- see [condition_sensitivity()]. Set
 #'   it only to pin that normalisation to a *different* field than the one
 #'   simulated, as [rating_medal_chance()] does.
+#' @param compute_rank Logical; when `TRUE` (default), computes the simulated
+#'   rank matrix. Set to `FALSE` when only raw performance draws are needed.
+#' @param compute_perf_std Logical; when `TRUE` (default), builds the auxiliary
+#'   mark-distribution matrix `perf_std` when mark columns are present.
 #' @return An object of class `citius_sim`: a list with the raw `perf` matrix
 #'   (`n_sims` x athletes), `rank` matrix, the `ability` input and the settings
 #'   used.
@@ -206,7 +210,8 @@ simulate_event <- function(ability, n_sims = 10000L, condition_sd = NULL,
                            df = NULL, foul_prob = NULL, taper = 0,
                            form_sd = NULL, calibration = NULL,
                            condition_prior_weight = 0.0, seed = NULL,
-                           context = NULL, sensitivity_scale = NULL) {
+                           context = NULL, sensitivity_scale = NULL,
+                           compute_rank = TRUE, compute_perf_std = TRUE) {
   ab <- data.table::as.data.table(ability)
   req <- c("athlete_id", "event_id", "ability", "sigma")
   missing <- setdiff(req, names(ab))
@@ -360,16 +365,19 @@ simulate_event <- function(ability, n_sims = 10000L, condition_sd = NULL,
     if (!is.finite(form_sd)) form_sd <- 0
   }
 
-  est_error <- matrix(stats::rnorm(n_sims * n_ath), nrow = n_sims, ncol = n_ath) *
-    matrix(ability_se, nrow = n_sims, ncol = n_ath, byrow = TRUE)
+  # Column-major flat recycling rep(vec, each = n_sims) avoids allocating and
+  # transposing intermediate n_sims x n_ath matrices via byrow = TRUE (bit-exact).
+  est_error <- matrix(stats::rnorm(n_sims * n_ath) * rep(ability_se, each = n_sims),
+                      nrow = n_sims, ncol = n_ath)
   form_error <- if (form_sd > 0) {
     matrix(stats::rnorm(n_sims * n_ath, sd = form_sd), nrow = n_sims, ncol = n_ath)
   } else 0
   ab_sim <- if ("ability_peak" %in% names(ab)) ab$ability_peak else ab$ability
-  perf <- matrix(ab_sim, nrow = n_sims, ncol = n_ath, byrow = TRUE) +
+  shared_mat <- outer(cond, sens)
+  perf <- rep(ab_sim, each = n_sims) +
     est_error + form_error +
-    noise * matrix(ab$sigma, nrow = n_sims, ncol = n_ath, byrow = TRUE) +
-    outer(cond, sens) + taper
+    noise * rep(ab$sigma, each = n_sims) +
+    shared_mat + taper
 
   fouled <- NULL
   if (foul_prob > 0) {
@@ -399,19 +407,24 @@ simulate_event <- function(ability, n_sims = 10000L, condition_sd = NULL,
     has <- is.finite(ab$recent_mean)
     mu_std[has] <- (1 - mb) * ab$ability[has] + mb * ab$recent_mean[has]
   }
-  perf_std <- if ("ability_peak" %in% names(ab) || "sigma_marks" %in% names(ab) ||
-                  "recent_mean" %in% names(ab)) {
-    p_std <- matrix(mu_std, nrow = n_sims, ncol = n_ath, byrow = TRUE) +
+  perf_std <- if (isTRUE(compute_perf_std) &&
+                  ("ability_peak" %in% names(ab) || "sigma_marks" %in% names(ab) ||
+                   "recent_mean" %in% names(ab))) {
+    p_std <- rep(mu_std, each = n_sims) +
       est_error + form_error +
-      noise * matrix(sigma_std, nrow = n_sims, ncol = n_ath, byrow = TRUE) +
-      outer(cond, sens) + taper
+      noise * rep(sigma_std, each = n_sims) +
+      shared_mat + taper
     if (!is.null(fouled)) p_std[fouled] <- -Inf
     colnames(p_std) <- ab$athlete_id
     p_std
   } else NULL
 
-  rank <- .rank_desc(perf)
-  colnames(perf) <- colnames(rank) <- ab$athlete_id
+  colnames(perf) <- ab$athlete_id
+  rank <- if (isTRUE(compute_rank)) {
+    r <- .rank_desc(perf)
+    colnames(r) <- ab$athlete_id
+    r
+  } else NULL
 
   structure(
     list(

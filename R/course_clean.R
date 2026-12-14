@@ -43,7 +43,7 @@ detect_swimming_scm <- function(results,
                                 wr_margin = 0.006,
                                 emp_threshold = 0.017,
                                 min_cmp = 5L) {
-  dt <- data.table::copy(data.table::as.data.table(results))
+  dt <- .one_copy_dt(results)
   if (!nrow(dt)) {
     dt[, `:=`(is_scm = logical(), course_inferred = character())]
     return(dt[])
@@ -138,7 +138,7 @@ convert_swimming_to_lcm <- function(results,
                                     emp_threshold = 0.017,
                                     min_cmp = 5L) {
   dt <- if ("is_scm" %in% names(results)) {
-    data.table::copy(data.table::as.data.table(results))
+    .one_copy_dt(results)
   } else {
     detect_swimming_scm(
       results,

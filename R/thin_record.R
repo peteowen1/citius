@@ -48,7 +48,7 @@ apply_own_record_prior <- function(ability, long_ability, min_shrinkage = 0) {
   if (length(miss)) cli::cli_abort("{.arg ability} lacks {.field {miss}}.")
   miss <- setdiff(c("athlete_id", "event_id", "ability_raw"), names(long_ability))
   if (length(miss)) cli::cli_abort("{.arg long_ability} lacks {.field {miss}}.")
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
   lg <- data.table::as.data.table(long_ability)[, .(athlete_id = as.character(athlete_id),
                                                     event_id, own_prior = ability_raw)]
   lg <- unique(lg, by = c("athlete_id", "event_id"))
@@ -116,7 +116,7 @@ apply_gap_offsets <- function(ability, as_of, offsets) {
   if (!all(c("gap", "offset") %in% names(off))) cli::cli_abort("{.arg offsets} needs {.field gap} and {.field offset}.")
   bad <- setdiff(off$gap, levels(.gap_bucket(0)))
   if (length(bad)) cli::cli_abort("Unknown gap bucket{?s} in {.arg offsets}: {.val {bad}}.")
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
   ab[, gap_days := as.numeric(as.Date(as_of) - as.Date(last_date))]
   ab[, gap := as.character(.gap_bucket(gap_days))]
   ab[off, gap_offset := i.offset, on = "gap"]
@@ -163,7 +163,7 @@ apply_record_blend <- function(ability, recent, long, kappa_mult = 0.5) {
   if (length(miss)) cli::cli_abort("{.arg long} lacks {.field {miss}}.")
   if (!is.numeric(kappa_mult) || length(kappa_mult) != 1L || !is.finite(kappa_mult) || kappa_mult <= 0)
     cli::cli_abort("{.arg kappa_mult} must be one positive number.")
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
   key_type <- class(ab$athlete_id)
   ab[, athlete_id := as.character(athlete_id)]
   rr <- unique(data.table::as.data.table(recent)[, .(athlete_id = as.character(athlete_id), event_id,

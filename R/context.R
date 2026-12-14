@@ -125,23 +125,22 @@ fit_numeric_effect <- function(results, covariate, by_event = TRUE,
   if (!nrow(dt)) return(empty)
 
   dt[, athlete_id := as.character(athlete_id)]
-  # Within athlete-event: the slope is the effect on the *same* athlete, so it
-  # cannot absorb the fact that better athletes differ systematically on the
-  # covariate (faster swimmers also tend to have faster starts).
-  dt[, dev := perf - mean(perf), by = .(athlete_id, event_id)]
-  dt[, xdev := xv - mean(xv), by = .(athlete_id, event_id)]
+  dt[, ae_id_ := .GRP, by = .(athlete_id, event_id)]
+  # Bare mean() keeps data.table GForce active before subtracting.
+  dt[, .pm := mean(perf), by = ae_id_]
+  dt[, .xm := mean(xv), by = ae_id_]
+  dt[, `:=`(dev = perf - .pm, xdev = xv - .xm)]
 
+  dt[, `:=`(sxy_ = xdev * dev, sxx_ = xdev * xdev, syy_ = dev * dev)]
   grp <- if (by_event) "event_id" else character(0)
-  out <- dt[, {
-    if (.N < min_n || stats::sd(xdev) <= 0) {
-      .(beta = NA_real_, n = .N, r2 = NA_real_)
-    } else {
-      f <- stats::lm(dev ~ xdev)
-      .(beta = unname(stats::coef(f)[2]), n = .N, r2 = summary(f)$r.squared)
-    }
-  }, by = grp]
+  out <- dt[, .(n = .N, sxy = sum(sxy_), sxx = sum(sxx_), syy = sum(syy_)), by = grp]
+  out[, `:=`(
+    beta = data.table::fifelse(n >= min_n & sxx > 0, sxy / sxx, NA_real_),
+    r2   = data.table::fifelse(n >= min_n & sxx > 0 & syy > 0, (sxy * sxy) / (sxx * syy), NA_real_)
+  )]
   if (!by_event) out[, event_id := NA_character_]
-  out[is.finite(beta)][]
+  out <- out[is.finite(beta), .(event_id, beta, n, r2)]
+  out[]
 }
 
 
@@ -530,7 +529,7 @@ fit_championship_effect <- function(results, min_n = 100L) {
 #' @seealso [fit_championship_effect()]
 #' @export
 project_championship <- function(ability, calibration = NULL) {
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
   ce <- if (is.null(calibration)) NULL
         else if (inherits(calibration, "citius_calibration") || is.list(calibration) &&
                  !is.data.frame(calibration)) calibration$championship
@@ -613,7 +612,7 @@ project_championship <- function(ability, calibration = NULL) {
 #' @seealso [project_championship()], [estimate_ability()]
 #' @export
 project_tier <- function(ability, race_code, calibration = NULL, shrink = 0.5) {
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
   tt <- if (is.null(calibration)) NULL
         else if (inherits(calibration, "citius_calibration") ||
                  (is.list(calibration) && !is.data.frame(calibration))) calibration$tier
@@ -672,7 +671,7 @@ project_tier <- function(ability, race_code, calibration = NULL, shrink = 0.5) {
 #' @seealso [project_tier()], [project_championship()], [estimate_ability()]
 #' @export
 project_round <- function(ability, round, calibration = NULL, shrink = 1) {
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
   rt <- if (is.null(calibration)) NULL
         else if (inherits(calibration, "citius_calibration") ||
                  (is.list(calibration) && !is.data.frame(calibration))) calibration$round

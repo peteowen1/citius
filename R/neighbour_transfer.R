@@ -141,7 +141,7 @@ build_neighbour_rank_reference <- function(results, events, as_of = Sys.Date(), 
 #'   [build_neighbour_rank_reference()]
 #' @export
 transfer_neighbour_ability <- function(ability, neighbour_r2 = NULL, rank_reference = NULL) {
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
   if (is.null(neighbour_r2) || !nrow(ab)) return(ab[])
 
   req <- c("athlete_id", "event_id", "ability_raw", "prior_mu", "shrinkage",

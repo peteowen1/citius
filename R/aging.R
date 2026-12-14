@@ -290,7 +290,7 @@ project_ability <- function(ability, aging, max_shift = 0.05,
                             ou_grace = NULL,
                             ou_mu_repl_z = NULL) {
   method <- match.arg(method)
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
 
   is_hybrid <- identical(method, "hybrid_ou_age")
   alpha_age <- if (is.null(alpha_age)) if (is_hybrid) 0.7226 else 1 else as.numeric(alpha_age)
