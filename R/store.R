@@ -77,8 +77,15 @@ write_results_store <- function(results, path, partition_by = "event_id") {
   unlink(tmp, recursive = TRUE)
   # Clean the temp dir on a mid-write throw too -- otherwise it lingers until
   # the next call. The error itself still propagates untouched.
+  on.exit({
+    pool <- try(arrow::default_memory_pool(), silent = TRUE)
+    if (!inherits(pool, "try-error") && is.function(pool$release_unused)) {
+      try(pool$release_unused(), silent = TRUE)
+    }
+  }, add = TRUE)
   tryCatch(
-    arrow::write_dataset(dt, tmp, partitioning = partition_by, format = "parquet"),
+    arrow::write_dataset(dt, tmp, partitioning = partition_by, format = "parquet",
+                         compression = "snappy"),
     error = function(e) { unlink(tmp, recursive = TRUE); stop(e) }
   )
   if (!dir.exists(tmp) || !length(list.files(tmp, recursive = TRUE))) {
@@ -142,6 +149,12 @@ read_results_store <- function(path, events = NULL, from = NULL, to = NULL,
                                columns = NULL) {
   .require_arrow("read_results_store")
   if (!dir.exists(path)) cli::cli_abort("No store at {.path {path}}.")
+  on.exit({
+    pool <- try(arrow::default_memory_pool(), silent = TRUE)
+    if (!inherits(pool, "try-error") && is.function(pool$release_unused)) {
+      try(pool$release_unused(), silent = TRUE)
+    }
+  }, add = TRUE)
   ds <- arrow::open_dataset(path)
   q <- ds
   if (!is.null(events)) q <- dplyr::filter(q, event_id %in% events)

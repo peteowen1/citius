@@ -121,7 +121,7 @@ fit_neighbour_links <- function(ability, target_events,
 #' @seealso [fit_neighbour_links()], [estimate_ability()]
 #' @export
 combine_neighbour_ability <- function(ability, links = NULL) {
-  ab <- data.table::copy(data.table::as.data.table(ability))
+  ab <- .one_copy_dt(ability)
   if (is.null(links) || !nrow(data.table::as.data.table(links)) || !nrow(ab)) return(ab[])
   lk <- data.table::as.data.table(links)
   req <- c("athlete_id", "event_id", "ability_raw", "sigma", "w_total",

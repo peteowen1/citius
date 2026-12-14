@@ -55,8 +55,7 @@ prediction_history_table <- function(predictions, model_version,
   }
   if (nrow(predictions) == 0L) cli::cli_abort("predictions has no rows; nothing to publish")
 
-  dt <- data.table::as.data.table(predictions)
-  dt <- data.table::copy(dt)
+  dt <- .one_copy_dt(predictions)
   for (col in c("verse", "event", "market", "selection")) {
     v <- dt[[col]]
     if (anyNA(v) || any(!nzchar(as.character(v)))) {
@@ -118,7 +117,7 @@ publish_prediction_history <- function(predictions, repo,
   dir.create(dir)
   on.exit(unlink(dir, recursive = TRUE), add = TRUE)
   path <- file.path(dir, name)
-  arrow::write_parquet(dt, path)
+  arrow::write_parquet(dt, path, compression = "snappy")
 
   if (is.null(existing)) {
     cli::cli_alert_info("Creating release {.val {tag}} on {repo}")

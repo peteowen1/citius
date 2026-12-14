@@ -52,8 +52,7 @@
 #'   logical `implausible` column added.
 #' @export
 flag_implausible <- function(results, k = 5, world_records = NULL) {
-  dt <- data.table::copy(if (data.table::is.data.table(results)) results
-                         else data.table::as.data.table(results))
+  dt <- .one_copy_dt(results)
   if (!nrow(dt)) {
     dt[, implausible := logical()]
     return(dt[])
@@ -149,8 +148,7 @@ flag_implausible <- function(results, k = 5, world_records = NULL) {
 #' }
 #' @export
 add_race_key <- function(results) {
-  dt <- data.table::copy(if (data.table::is.data.table(results)) results
-                         else data.table::as.data.table(results))
+  dt <- .one_copy_dt(results)
   # Without a competition to separate them, every same-event/round/date result
   # worldwide collapses into one "race" and the decomposition reads a whole
   # day's meets as a single shared shock. That must never happen silently.

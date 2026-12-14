@@ -146,7 +146,8 @@ rating_medal_chance <- function(ability, event_id, calibration = NULL,
     field <- data.table::rbindlist(list(ref, cand[idx]), use.names = TRUE)
     sim <- simulate_event(field, n_sims = n_sims, calibration = calibration,
                           context = context, seed = seed,
-                          sensitivity_scale = sens_scale)
+                          sensitivity_scale = sens_scale,
+                          compute_rank = FALSE, compute_perf_std = FALSE)
     perf <- sim$perf
     # simulate_event() drops rows it cannot simulate; positions below assume it
     # dropped none. Fail loudly rather than score the wrong athlete.
@@ -220,12 +221,33 @@ rating_medal_chance <- function(ability, event_id, calibration = NULL,
 }
 
 
-# Third-largest value in each row of a numeric matrix. Sorting one long vector
-# keeps this loop-free over simulations (see .rank_desc()), and being
-# deterministic it leaves a seeded caller's results reproducible. -Inf (no valid
-# mark) sorts last, so a row with fewer than three valid marks has bronze -Inf.
+# Third-largest value in each row of a numeric matrix. Linear scan across the
+# reference columns avoids sorting n_sims * n_ref elements while remaining
+# deterministic and bit-identical to sorting each row descending and taking
+# column 3. -Inf (no valid mark) never beats -Inf, so rows with fewer than three
+# valid marks have bronze -Inf.
 .third_best <- function(m) {
-  sim <- as.vector(row(m))
-  key <- as.vector(m)
-  matrix(key[order(sim, -key)], nrow = ncol(m))[3L, ]
+  n_r <- nrow(m)
+  b1 <- rep(-Inf, n_r)
+  b2 <- rep(-Inf, n_r)
+  b3 <- rep(-Inf, n_r)
+  for (j in seq_len(ncol(m))) {
+    v <- m[, j]
+    gt1 <- v > b1
+    if (any(gt1)) {
+      b3[gt1] <- b2[gt1]
+      b2[gt1] <- b1[gt1]
+      b1[gt1] <- v[gt1]
+    }
+    gt2 <- !gt1 & (v > b2)
+    if (any(gt2)) {
+      b3[gt2] <- b2[gt2]
+      b2[gt2] <- v[gt2]
+    }
+    gt3 <- !gt1 & !gt2 & (v > b3)
+    if (any(gt3)) {
+      b3[gt3] <- v[gt3]
+    }
+  }
+  b3
 }
