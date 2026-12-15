@@ -6,3 +6,4 @@
 ^docs$
 ^CLAUDE\.md$
 ^\.claude$
+^scripts$
