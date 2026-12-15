@@ -1651,7 +1651,7 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
                              # silently rescales every sigma.
                              sigma_k = NULL,
                              robust_location = FALSE,
-                             decouple_peak = FALSE,
+                             decouple_peak = NULL,
                              # Subtract the fitted race effect, referenced to
                              # top-tier finals and shrunk by field size. OFF
                              # until backtested: the deployed calibration
@@ -1662,6 +1662,14 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
                              weight_col = NULL,
                              return_rows = FALSE) {
   if (!nrow(results)) return(.empty_ability())
+
+  # Resolve decouple_peak: when NULL, activate for full calibrated athletics
+  # bundles carrying sigma_context so upside enters ability_peak while sigma
+  # shrinks cleanly toward the calibrated event spread.
+  if (is.null(decouple_peak)) {
+    decouple_peak <- inherits(calibration, "citius_calibration") &&
+      !is.null(calibration$sigma_context)
+  }
 
   # Surface a non-converged decomposition at the point it affects an answer,
   # not only in the build log nobody reads afterwards. Once per session.
@@ -2398,14 +2406,19 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
   # blend toward the event value by absolute evidence.
   shrink_w <- if (use_weight) ab$w_total else ab$n_eff
   k_pn <- .sigma_pseudo_n()
+  k_pn_sim <- if (isTRUE(decouple_peak) && !nzchar(Sys.getenv("CITIUS_SIGMA_PSEUDO_N", ""))) 20 else k_pn
   # Mirror the blend with the measured target BEFORE `sigma` is overwritten, so
   # the two paths differ in exactly one input and nothing else.
   if (!is.null(sigma_shr_target)) {
     ab[, sigma_shr := (shrink_w * sigma + k_pn * sigma_shr_target) /
                       (shrink_w + k_pn)]
+  } else if (k_pn_sim != k_pn) {
+    # Keep shrinkage/kappa anchored to k_pn so decouple_peak never shifts `ability`.
+    ab[, sigma_shr := (shrink_w * sigma + k_pn * sigma_target) /
+                      (shrink_w + k_pn)]
   }
-  ab[, sigma := (shrink_w * sigma + k_pn * sigma_target) /
-                (shrink_w + k_pn)]
+  ab[, sigma := (shrink_w * sigma + k_pn_sim * sigma_target) /
+                (shrink_w + k_pn_sim)]
 
   # Rescale to the context being FORECAST. sigma is fitted across the pooled
   # history, but the target is a top-tier final, and that is a narrower slice of

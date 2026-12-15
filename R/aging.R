@@ -387,8 +387,14 @@ project_ability <- function(ability, aging, max_shift = 0.05,
   if (is_hybrid || use_ou) {
     ab[, ou_shift := ou_shift_vec]
     ab[, ability := ability + ou_shift + age_shift]
+    if ("ability_peak" %in% names(ab)) {
+      ab[, ability_peak := ability_peak + ou_shift + age_shift]
+    }
   } else {
     ab[, ability := ability + age_shift]
+    if ("ability_peak" %in% names(ab)) {
+      ab[, ability_peak := ability_peak + age_shift]
+    }
   }
   ab[]
 }
