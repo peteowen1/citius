@@ -1941,6 +1941,22 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
     dt <- dt[w > 0]
     rm(.wm)
   }
+  # Snapshot pre-trim rows for tactical finishing-order skill in middle/distance
+  # (slow tactical finals dropped by trim_tactical still carry pure placing signal).
+  .pl_snap <- NULL
+  if (.is_full_cal && isTRUE(decouple_peak) &&
+      all(c("race_key", "place") %in% names(dt)) &&
+      any(dt$.fam %in% c("middle", "distance"))) {
+    .pl_snap <- dt[.fam %in% c("middle", "distance") & !is.na(race_key) &
+                     is.finite(w) & w > 0,
+                   .(athlete_id, event_id, race_key,
+                     place = suppressWarnings(as.numeric(place)),
+                     round = if ("round" %in% names(dt)) round else NA_character_,
+                     w)]
+    .pl_snap <- .pl_snap[is.finite(place) & place >= 1]
+    if (!nrow(.pl_snap)) .pl_snap <- NULL
+  }
+
   dt[, .trim := .event_param(event_id, trim_tactical, "trim_tactical", 0.25)]
   if (any(dt$.trim > 0)) {
     # Single global stable radix sort on tactical rows instead of calling
@@ -2547,6 +2563,58 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
   }
   if (isTRUE(decouple_peak) && "ability_raw_peak" %in% names(ab)) {
     ab[, ability_peak := (1 - shrinkage) * ability_raw_peak + shrinkage * prior_mu]
+  }
+
+  # Tactical finishing-order skill (middle/distance only, strictly causal from
+  # pre-trim history): compares each runner's actual beating fraction in multi-
+  # entrant races against their mark-based Gaussian expectation, shrunk via EB
+  # and added to ability_peak only so marks MAE stays untouched.
+  if (!is.null(.pl_snap) && nrow(.pl_snap) && isTRUE(decouple_peak) &&
+      "ability_peak" %in% names(ab)) {
+    .mu_ref <- if (!is.null(only) && exists("pri") && !is.null(pri)) {
+      pri[, .(athlete_id = as.character(athlete_id), event_id, .mu_pl = ability_raw)]
+    } else {
+      ab[, .(athlete_id = as.character(athlete_id), event_id, .mu_pl = ability_raw)]
+    }
+    .pl_dt <- merge(.pl_snap, .mu_ref, by = c("athlete_id", "event_id"), sort = FALSE)
+    .pl_dt <- .pl_dt[is.finite(.mu_pl)]
+    if (nrow(.pl_dt)) {
+      .pl_dt <- unique(.pl_dt, by = c("event_id", "race_key", "athlete_id"))
+      .pl_dt[, .nr := .N, by = .(event_id, race_key)]
+      .pl_dt <- .pl_dt[.nr >= 6L]
+      if (nrow(.pl_dt)) {
+        .sw_pl <- rep(0.015, nrow(.pl_dt))
+        if (!is.null(calibration$events) &&
+            all(c("event_id", "sigma_within") %in% names(calibration$events))) {
+          .mi <- match(.pl_dt$event_id, calibration$events$event_id)
+          .sv <- calibration$events$sigma_within[.mi]
+          .sw_pl[is.finite(.sv) & .sv > 0] <- .sv[is.finite(.sv) & .sv > 0]
+        }
+        .pl_dt[, .sig_ev := .sw_pl]
+        .pl_dt[, `:=`(
+          .mr  = mean(.mu_pl),
+          .vr  = stats::var(.mu_pl),
+          .p_max = max(place)
+        ), by = .(event_id, race_key)]
+        .pl_dt[!is.finite(.vr), .vr := 0]
+        .pl_dt[, .s_obs := pmin(1, pmax(0, (.nr - place) / pmax(.nr - 1, 1)))]
+        .pl_dt[, .s_exp := stats::pnorm((.mu_pl - .mr) / sqrt(.vr + 2 * .sig_ev^2))]
+        .pl_dt[, .d_pl := .s_obs - .s_exp]
+        .rc_pl <- .round_class(.pl_dt$round)
+        .pl_dt[, .w_pl := w * data.table::fifelse(.rc_pl == "final", 1.5, 0.5)]
+        if (!is.null(only)) {
+          .pl_dt <- .pl_dt[athlete_id %in% as.character(only)]
+        }
+        if (nrow(.pl_dt)) {
+          .tact_agg <- .pl_dt[, .(
+            .tact_shift = 0.75 * data.table::first(.sig_ev) *
+              sum(.w_pl * .d_pl) / (sum(.w_pl) + 4.0)
+          ), by = .(athlete_id, event_id)]
+          ab[.tact_agg, ability_peak := ability_peak + i..tact_shift,
+             on = .(athlete_id, event_id)]
+        }
+      }
+    }
   }
 
   # Uncertainty in the ABILITY estimate, so it follows the shrinkage sigma for
