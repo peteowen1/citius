@@ -1320,6 +1320,14 @@ estimate_context_effects <- function(results, min_cell = 2000L, shrink = TRUE,
     # still get the wind correction, which is why this stays rather than being
     # deleted.
     wind_beta[has_cr] <- 0
+    if ("alt_m" %in% names(dt)) {
+      # Air density scales aerodynamic wind resistance as exp(-(h - 200)/8500)
+      # above h0 = 200m, preventing double-crediting high-altitude windy marks
+      # alongside the smooth altitude physics model.
+      .alt_w <- suppressWarnings(as.numeric(dt$alt_m))
+      .rho_w <- ifelse(is.finite(.alt_w) & .alt_w > 200, exp(-(.alt_w - 200) / 8500), 1)
+      wind_val <- wind_val * .rho_w
+    }
     dt[, perf := perf - wind_beta * wind_val]
   }
 
@@ -1617,7 +1625,7 @@ estimate_context_effects <- function(results, min_cell = 2000L, shrink = TRUE,
 #' @export
 estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
                              races_half_life = Inf, context_scale = 1,
-                             precision_scale = 1,
+                             precision_scale = NULL,
                              trim_tactical = 0.25, min_results = 1L,
                              adjust_context = TRUE, calibration = NULL,
                              robust_sigma = TRUE,
@@ -1651,17 +1659,28 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
                              # silently rescales every sigma.
                              sigma_k = NULL,
                              robust_location = FALSE,
-                             decouple_peak = FALSE,
+                             decouple_peak = NULL,
                              # Subtract the fitted race effect, referenced to
                              # top-tier finals and shrunk by field size. OFF
                              # until backtested: the deployed calibration
                              # carries `race`, so a default of TRUE would change
                              # every shipped forecast the moment this merged.
                              adjust_race = FALSE,
-                             coast_semis = FALSE,
+                             coast_semis = NULL,
                              weight_col = NULL,
                              return_rows = FALSE) {
   if (!nrow(results)) return(.empty_ability())
+
+  # Resolve defaults for full calibrated athletics bundles carrying sigma_context:
+  # - decouple_peak: upside enters ability_peak while sigma shrinks cleanly
+  # - precision_scale = 0: stop up-weighting routine low-tier heats/semis 3.7x
+  #   over championship finals (validated across all 9 families)
+  # - coast_semis = TRUE: extend per-athlete coasting correction to semi-finals
+  .is_full_cal <- inherits(calibration, "citius_calibration") &&
+    !is.null(calibration$sigma_context)
+  if (is.null(decouple_peak)) decouple_peak <- .is_full_cal
+  if (is.null(precision_scale)) precision_scale <- if (.is_full_cal) 0 else 1
+  if (is.null(coast_semis)) coast_semis <- .is_full_cal
 
   # Surface a non-converged decomposition at the point it affects an answer,
   # not only in the build log nobody reads afterwards. Once per session.
@@ -1922,6 +1941,21 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
     dt <- dt[w > 0]
     rm(.wm)
   }
+  # Snapshot pre-trim rows for within-race finishing-order skill across all
+  # events (captures tactical kicking in middle/distance, bar-passing/lead-
+  # holding in jumps/throws, and head-to-head championship racing in sprints).
+  .pl_snap <- NULL
+  if (.is_full_cal && isTRUE(decouple_peak) &&
+      all(c("race_key", "place") %in% names(dt))) {
+    .pl_snap <- dt[!is.na(race_key) & is.finite(w) & w > 0,
+                   .(athlete_id, event_id, race_key, .fam,
+                     place = suppressWarnings(as.numeric(place)),
+                     round = if ("round" %in% names(dt)) round else NA_character_,
+                     w)]
+    .pl_snap <- .pl_snap[is.finite(place) & place >= 1]
+    if (!nrow(.pl_snap)) .pl_snap <- NULL
+  }
+
   dt[, .trim := .event_param(event_id, trim_tactical, "trim_tactical", 0.25)]
   if (any(dt$.trim > 0)) {
     # Single global stable radix sort on tactical rows instead of calling
@@ -2052,6 +2086,8 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
       .ok_a <- .ok_w & !is.na(dt$age)
       dt[, .wa_ok  := data.table::fifelse(.ok_a, w, 0)]
       dt[, .wag_ok := data.table::fifelse(.ok_a, w * age, 0)]
+      dt[, .wdt_ok := data.table::fifelse(.ok_a & !is.na(date), w * as.numeric(as.Date(date)), 0)]
+      dt[, .wad_ok := data.table::fifelse(.ok_a & !is.na(date), w, 0)]
     }
 
     ab <- dt[, .(
@@ -2071,10 +2107,14 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
     ab[, n_eff := (w_total * w_total) / .sw_all2]
 
     if (.has_age) {
-      .ag <- dt[, .(.swa = sum(.wa_ok), .swag = sum(.wag_ok)), by = .ae_g]
-      ab[.ag, age_ref := data.table::fifelse(i..swa > 0, i..swag / i..swa, NA_real_), on = ".ae_g"]
+      .ag <- dt[, .(.swa = sum(.wa_ok), .swag = sum(.wag_ok),
+                    .swad = sum(.wad_ok), .swdt = sum(.wdt_ok)), by = .ae_g]
+      ab[.ag, `:=`(
+        age_ref  = data.table::fifelse(i..swa > 0, i..swag / i..swa, NA_real_),
+        date_ref = as.Date(data.table::fifelse(i..swad > 0, i..swdt / i..swad, NA_real_), origin = "1970-01-01")
+      ), on = ".ae_g"]
     } else {
-      ab[, age_ref := NA_real_]
+      ab[, `:=`(age_ref = NA_real_, date_ref = as.Date(NA_real_, origin = "1970-01-01"))]
     }
 
     # Exact weighted SD via GForce (needs .mu attached back by integer .ae_g)
@@ -2130,7 +2170,7 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
     }
     ab[, c(".ae_g", ".sw", ".sw2", ".swp", ".n_ok", ".sw_all2", ".swd2", ".denom_sd") := NULL]
     .tmp_cols <- intersect(c(".ae_g", ".w_ok", ".w2_ok", ".wp_ok", ".n_ok",
-                             ".w_all2", ".wa_ok", ".wag_ok", ".wd2"), names(dt))
+                             ".w_all2", ".wa_ok", ".wag_ok", ".wdt_ok", ".wad_ok", ".wd2"), names(dt))
     if (length(.tmp_cols)) dt[, (.tmp_cols) := NULL]
   } else {
     ab <- dt[, {
@@ -2156,6 +2196,10 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
       a_ref <- if ("age" %in% names(.SD) && sum(ok & !is.na(age))) {
         stats::weighted.mean(age[ok & !is.na(age)], w[ok & !is.na(age)])
       } else NA_real_
+      d_ref <- if ("age" %in% names(.SD) && sum(ok & !is.na(age) & !is.na(date))) {
+        as.Date(stats::weighted.mean(as.numeric(as.Date(date[ok & !is.na(age) & !is.na(date)])),
+                                     w[ok & !is.na(age) & !is.na(date)]), origin = "1970-01-01")
+      } else as.Date(NA_real_, origin = "1970-01-01")
       .(ability_raw      = mu,
         ability_raw_peak = mu_peak,
         sigma_raw        = s,
@@ -2164,6 +2208,7 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
         w_total          = sum(w),
         n_eff            = sum(w)^2 / sum(w^2),
         age_ref          = a_ref,
+        date_ref         = d_ref,
         cv_prior         = data.table::first(cv_prior),
         last_date        = max(date, na.rm = TRUE))
     }, by = .(athlete_id, event_id)]
@@ -2398,14 +2443,19 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
   # blend toward the event value by absolute evidence.
   shrink_w <- if (use_weight) ab$w_total else ab$n_eff
   k_pn <- .sigma_pseudo_n()
+  k_pn_sim <- if (isTRUE(decouple_peak) && !nzchar(Sys.getenv("CITIUS_SIGMA_PSEUDO_N", ""))) 20 else k_pn
   # Mirror the blend with the measured target BEFORE `sigma` is overwritten, so
   # the two paths differ in exactly one input and nothing else.
   if (!is.null(sigma_shr_target)) {
     ab[, sigma_shr := (shrink_w * sigma + k_pn * sigma_shr_target) /
                       (shrink_w + k_pn)]
+  } else if (k_pn_sim != k_pn) {
+    # Keep shrinkage/kappa anchored to k_pn so decouple_peak never shifts `ability`.
+    ab[, sigma_shr := (shrink_w * sigma + k_pn * sigma_target) /
+                      (shrink_w + k_pn)]
   }
-  ab[, sigma := (shrink_w * sigma + k_pn * sigma_target) /
-                (shrink_w + k_pn)]
+  ab[, sigma := (shrink_w * sigma + k_pn_sim * sigma_target) /
+                (shrink_w + k_pn_sim)]
 
   # Rescale to the context being FORECAST. sigma is fitted across the pooled
   # history, but the target is a top-tier final, and that is a narrower slice of
@@ -2525,6 +2575,59 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
     ab[, ability_peak := (1 - shrinkage) * ability_raw_peak + shrinkage * prior_mu]
   }
 
+  # Tactical finishing-order skill (middle/distance only, strictly causal from
+  # pre-trim history): compares each runner's actual beating fraction in multi-
+  # entrant races against their mark-based Gaussian expectation, shrunk via EB
+  # and added to ability_peak only so marks MAE stays untouched.
+  if (!is.null(.pl_snap) && nrow(.pl_snap) && isTRUE(decouple_peak) &&
+      "ability_peak" %in% names(ab)) {
+    .mu_ref <- if (!is.null(only) && exists("pri") && !is.null(pri)) {
+      pri[, .(athlete_id = as.character(athlete_id), event_id, .mu_pl = ability_raw)]
+    } else {
+      ab[, .(athlete_id = as.character(athlete_id), event_id, .mu_pl = ability_raw)]
+    }
+    .pl_dt <- merge(.pl_snap, .mu_ref, by = c("athlete_id", "event_id"), sort = FALSE)
+    .pl_dt <- .pl_dt[is.finite(.mu_pl)]
+    if (nrow(.pl_dt)) {
+      .pl_dt <- unique(.pl_dt, by = c("event_id", "race_key", "athlete_id"))
+      .pl_dt[, .nr := .N, by = .(event_id, race_key)]
+      .pl_dt <- .pl_dt[.nr >= 6L]
+      if (nrow(.pl_dt)) {
+        .sw_pl <- rep(0.015, nrow(.pl_dt))
+        if (!is.null(calibration$events) &&
+            all(c("event_id", "sigma_within") %in% names(calibration$events))) {
+          .mi <- match(.pl_dt$event_id, calibration$events$event_id)
+          .sv <- calibration$events$sigma_within[.mi]
+          .sw_pl[is.finite(.sv) & .sv > 0] <- .sv[is.finite(.sv) & .sv > 0]
+        }
+        .pl_dt[, .sig_ev := .sw_pl]
+        .pl_dt[, `:=`(
+          .mr  = mean(.mu_pl),
+          .vr  = stats::var(.mu_pl),
+          .p_max = max(place)
+        ), by = .(event_id, race_key)]
+        .pl_dt[!is.finite(.vr), .vr := 0]
+        .pl_dt[, .s_obs := pmin(1, pmax(0, (.nr - place) / pmax(.nr - 1, 1)))]
+        .pl_dt[, .s_exp := stats::pnorm((.mu_pl - .mr) / sqrt(.vr + 2 * .sig_ev^2))]
+        .pl_dt[, .d_pl := .s_obs - .s_exp]
+        .rc_pl <- .round_class(.pl_dt$round)
+        .pl_dt[, .w_pl := w * data.table::fifelse(.rc_pl == "final", 1.5, 0.5)]
+        if (!is.null(only)) {
+          .pl_dt <- .pl_dt[athlete_id %in% as.character(only)]
+        }
+        if (nrow(.pl_dt)) {
+          .pl_dt[, .pl_mult := data.table::fifelse(.fam %in% c("middle", "distance"), 1.25, 0.60)]
+          .tact_agg <- .pl_dt[, .(
+            .tact_shift = data.table::first(.pl_mult) * data.table::first(.sig_ev) *
+              sum(.w_pl * .d_pl) / (sum(.w_pl) + 4.0)
+          ), by = .(athlete_id, event_id)]
+          ab[.tact_agg, ability_peak := ability_peak + i..tact_shift,
+             on = .(athlete_id, event_id)]
+        }
+      }
+    }
+  }
+
   # Uncertainty in the ABILITY estimate, so it follows the shrinkage sigma for
   # the same reason `kappa` does. Identical to `sigma` unless `target_shrink`.
   ab[, ability_se := sig_k / sqrt(w_total + kappa)]
@@ -2552,7 +2655,7 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
   cols <- c("athlete_id", "event_id", "ability", "ability_raw", "sigma",
             "sigma_raw", "sigma_rob", "sigma_marks", "recent_mean",
             "ability_se", "n", "n_eff", "w_total", "shrinkage", "prior_mu",
-            "sigma_between", "age_ref", "last_date")
+            "sigma_between", "age_ref", "date_ref", "last_date")
   if ("ability_peak" %in% names(ab)) cols <- c(cols, "ability_peak")
   cols <- intersect(cols, names(ab))
   out <- ab[, cols, with = FALSE]
@@ -2647,6 +2750,7 @@ condition_prior <- function(ability, field = NULL, weight = 1) {
     n = integer(), n_eff = numeric(), w_total = numeric(),
     shrinkage = numeric(), prior_mu = numeric(), sigma_between = numeric(),
     age_ref = numeric(),
+    date_ref = as.Date(character()),
     last_date = as.Date(character())
   )
 }

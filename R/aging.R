@@ -306,12 +306,22 @@ project_ability <- function(ability, aging, max_shift = 0.05,
 
   # Additive age delta on rows with finite age_now and age_ref only (never let
   # age_adjustment(NA) == 0 subtract a finite age_adjustment(age_ref)).
+  # When hybrid_ou_age is called with as_of and date_ref (from estimate_ability)
+  # but without an explicit age_now column, derive causal target age directly
+  # as age_ref + (as_of - date_ref) / 365.25.
   ab[, age_shift := 0]
-  if (all(c("age_now", "age_ref") %in% names(ab))) {
-    has_age <- is.finite(ab$age_now) & is.finite(ab$age_ref)
+  .age_now_vec <- if ("age_now" %in% names(ab)) {
+    as.numeric(ab$age_now)
+  } else if (is_hybrid && !is.null(as_of) && all(c("age_ref", "date_ref") %in% names(ab))) {
+    as.numeric(ab$age_ref) + as.numeric(as.Date(as_of) - as.Date(ab$date_ref)) / 365.25
+  } else {
+    NULL
+  }
+  if (!is.null(.age_now_vec) && "age_ref" %in% names(ab)) {
+    has_age <- is.finite(.age_now_vec) & is.finite(ab$age_ref)
     if (any(has_age)) {
       ab[has_age, age_shift := alpha_age * (
-        age_adjustment(age_now, event_id, aging) -
+        age_adjustment(.age_now_vec[has_age], event_id, aging) -
           age_adjustment(age_ref, event_id, aging)
       )]
     }
@@ -387,8 +397,17 @@ project_ability <- function(ability, aging, max_shift = 0.05,
   if (is_hybrid || use_ou) {
     ab[, ou_shift := ou_shift_vec]
     ab[, ability := ability + ou_shift + age_shift]
+    if ("ability_peak" %in% names(ab)) {
+      # Damp/cap large age extrapolations on ability_peak so steep junior-curve
+      # projections do not over-inflate win probabilities in championship finals.
+      .age_peak <- pmin(pmax(0.5 * ab$age_shift, -0.015), 0.015)
+      ab[, ability_peak := ability_peak + ou_shift + .age_peak]
+    }
   } else {
     ab[, ability := ability + age_shift]
+    if ("ability_peak" %in% names(ab)) {
+      ab[, ability_peak := ability_peak + age_shift]
+    }
   }
   ab[]
 }

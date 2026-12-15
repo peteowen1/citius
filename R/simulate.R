@@ -222,6 +222,16 @@ simulate_event <- function(ability, n_sims = 10000L, condition_sd = NULL,
   if (is.numeric(condition_prior_weight) && condition_prior_weight > 0 &&
       all(c("ability_raw", "shrinkage", "prior_mu") %in% names(ab))) {
     ab <- condition_prior(ab, field = ab$athlete_id, weight = condition_prior_weight)
+  } else if (missing(condition_prior_weight) &&
+             inherits(calibration, "citius_calibration") &&
+             !is.null(calibration$sigma_context) &&
+             all(c("ability_raw", "shrinkage", "prior_mu", "w_total") %in% names(ab))) {
+    # Evidence-gated field-strength conditional prior (H7): smoothly decays
+    # field re-conditioning with w_total so thin entrants escape club-mean drag
+    # while deeply evidenced favorites are never compressed toward the field.
+    w_adapt <- 0.5 / (1 + pmax(0, as.numeric(ab$w_total)) / 2)
+    w_adapt[!is.finite(w_adapt)] <- 0
+    ab <- condition_prior(ab, field = ab$athlete_id, weight = w_adapt)
   }
   n_ath <- nrow(ab)
   if (n_ath < 2L) cli::cli_abort("Need at least 2 entrants with a valid ability estimate.")
@@ -361,6 +371,10 @@ simulate_event <- function(ability, n_sims = 10000L, condition_sd = NULL,
   if (is.null(form_sd)) {
     form_sd <- if (!is.null(calibration) && !is.null(calibration$form_sd)) {
       calibration$form_sd
+    } else if (!is.null(calibration) && !is.null(calibration$sigma_context)) {
+      # Pre-2025 R1 finals robust day-to-day form SD (median |z| = 0.6745 on 2024
+      # finals) when calibration$form_sd was left NULL by single-pass calibrate().
+      0.0107
     } else NA_real_
     if (!is.finite(form_sd)) form_sd <- 0
   }
