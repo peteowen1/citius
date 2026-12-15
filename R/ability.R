@@ -1320,6 +1320,14 @@ estimate_context_effects <- function(results, min_cell = 2000L, shrink = TRUE,
     # still get the wind correction, which is why this stays rather than being
     # deleted.
     wind_beta[has_cr] <- 0
+    if ("alt_m" %in% names(dt)) {
+      # Air density scales aerodynamic wind resistance as exp(-(h - 200)/8500)
+      # above h0 = 200m, preventing double-crediting high-altitude windy marks
+      # alongside the smooth altitude physics model.
+      .alt_w <- suppressWarnings(as.numeric(dt$alt_m))
+      .rho_w <- ifelse(is.finite(.alt_w) & .alt_w > 200, exp(-(.alt_w - 200) / 8500), 1)
+      wind_val <- wind_val * .rho_w
+    }
     dt[, perf := perf - wind_beta * wind_val]
   }
 

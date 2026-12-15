@@ -97,6 +97,11 @@ adjust_wind <- function(results, wind_effect) {
   b[!is.finite(b)] <- 0
   w <- dt$wind
   w[!is.finite(w)] <- 0
+  if ("alt_m" %in% names(dt)) {
+    .alt_w <- suppressWarnings(as.numeric(dt$alt_m))
+    .rho_w <- ifelse(is.finite(.alt_w) & .alt_w > 200, exp(-(.alt_w - 200) / 8500), 1)
+    w <- w * .rho_w
+  }
   dt[, wind_adj := b * w]
   dt[, perf := perf - wind_adj]
   dt[]
