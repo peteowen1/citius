@@ -1941,15 +1941,14 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
     dt <- dt[w > 0]
     rm(.wm)
   }
-  # Snapshot pre-trim rows for tactical finishing-order skill in middle/distance
-  # (slow tactical finals dropped by trim_tactical still carry pure placing signal).
+  # Snapshot pre-trim rows for within-race finishing-order skill across all
+  # events (captures tactical kicking in middle/distance, bar-passing/lead-
+  # holding in jumps/throws, and head-to-head championship racing in sprints).
   .pl_snap <- NULL
   if (.is_full_cal && isTRUE(decouple_peak) &&
-      all(c("race_key", "place") %in% names(dt)) &&
-      any(dt$.fam %in% c("middle", "distance"))) {
-    .pl_snap <- dt[.fam %in% c("middle", "distance") & !is.na(race_key) &
-                     is.finite(w) & w > 0,
-                   .(athlete_id, event_id, race_key,
+      all(c("race_key", "place") %in% names(dt))) {
+    .pl_snap <- dt[!is.na(race_key) & is.finite(w) & w > 0,
+                   .(athlete_id, event_id, race_key, .fam,
                      place = suppressWarnings(as.numeric(place)),
                      round = if ("round" %in% names(dt)) round else NA_character_,
                      w)]
@@ -2606,8 +2605,9 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
           .pl_dt <- .pl_dt[athlete_id %in% as.character(only)]
         }
         if (nrow(.pl_dt)) {
+          .pl_dt[, .pl_mult := data.table::fifelse(.fam %in% c("middle", "distance"), 1.25, 0.60)]
           .tact_agg <- .pl_dt[, .(
-            .tact_shift = 0.75 * data.table::first(.sig_ev) *
+            .tact_shift = data.table::first(.pl_mult) * data.table::first(.sig_ev) *
               sum(.w_pl * .d_pl) / (sum(.w_pl) + 4.0)
           ), by = .(athlete_id, event_id)]
           ab[.tact_agg, ability_peak := ability_peak + i..tact_shift,
