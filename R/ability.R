@@ -2086,6 +2086,8 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
       .ok_a <- .ok_w & !is.na(dt$age)
       dt[, .wa_ok  := data.table::fifelse(.ok_a, w, 0)]
       dt[, .wag_ok := data.table::fifelse(.ok_a, w * age, 0)]
+      dt[, .wdt_ok := data.table::fifelse(.ok_a & !is.na(date), w * as.numeric(as.Date(date)), 0)]
+      dt[, .wad_ok := data.table::fifelse(.ok_a & !is.na(date), w, 0)]
     }
 
     ab <- dt[, .(
@@ -2105,10 +2107,14 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
     ab[, n_eff := (w_total * w_total) / .sw_all2]
 
     if (.has_age) {
-      .ag <- dt[, .(.swa = sum(.wa_ok), .swag = sum(.wag_ok)), by = .ae_g]
-      ab[.ag, age_ref := data.table::fifelse(i..swa > 0, i..swag / i..swa, NA_real_), on = ".ae_g"]
+      .ag <- dt[, .(.swa = sum(.wa_ok), .swag = sum(.wag_ok),
+                    .swad = sum(.wad_ok), .swdt = sum(.wdt_ok)), by = .ae_g]
+      ab[.ag, `:=`(
+        age_ref  = data.table::fifelse(i..swa > 0, i..swag / i..swa, NA_real_),
+        date_ref = as.Date(data.table::fifelse(i..swad > 0, i..swdt / i..swad, NA_real_), origin = "1970-01-01")
+      ), on = ".ae_g"]
     } else {
-      ab[, age_ref := NA_real_]
+      ab[, `:=`(age_ref = NA_real_, date_ref = as.Date(NA_real_, origin = "1970-01-01"))]
     }
 
     # Exact weighted SD via GForce (needs .mu attached back by integer .ae_g)
@@ -2164,7 +2170,7 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
     }
     ab[, c(".ae_g", ".sw", ".sw2", ".swp", ".n_ok", ".sw_all2", ".swd2", ".denom_sd") := NULL]
     .tmp_cols <- intersect(c(".ae_g", ".w_ok", ".w2_ok", ".wp_ok", ".n_ok",
-                             ".w_all2", ".wa_ok", ".wag_ok", ".wd2"), names(dt))
+                             ".w_all2", ".wa_ok", ".wag_ok", ".wdt_ok", ".wad_ok", ".wd2"), names(dt))
     if (length(.tmp_cols)) dt[, (.tmp_cols) := NULL]
   } else {
     ab <- dt[, {
@@ -2190,6 +2196,10 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
       a_ref <- if ("age" %in% names(.SD) && sum(ok & !is.na(age))) {
         stats::weighted.mean(age[ok & !is.na(age)], w[ok & !is.na(age)])
       } else NA_real_
+      d_ref <- if ("age" %in% names(.SD) && sum(ok & !is.na(age) & !is.na(date))) {
+        as.Date(stats::weighted.mean(as.numeric(as.Date(date[ok & !is.na(age) & !is.na(date)])),
+                                     w[ok & !is.na(age) & !is.na(date)]), origin = "1970-01-01")
+      } else as.Date(NA_real_, origin = "1970-01-01")
       .(ability_raw      = mu,
         ability_raw_peak = mu_peak,
         sigma_raw        = s,
@@ -2198,6 +2208,7 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
         w_total          = sum(w),
         n_eff            = sum(w)^2 / sum(w^2),
         age_ref          = a_ref,
+        date_ref         = d_ref,
         cv_prior         = data.table::first(cv_prior),
         last_date        = max(date, na.rm = TRUE))
     }, by = .(athlete_id, event_id)]
@@ -2644,7 +2655,7 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
   cols <- c("athlete_id", "event_id", "ability", "ability_raw", "sigma",
             "sigma_raw", "sigma_rob", "sigma_marks", "recent_mean",
             "ability_se", "n", "n_eff", "w_total", "shrinkage", "prior_mu",
-            "sigma_between", "age_ref", "last_date")
+            "sigma_between", "age_ref", "date_ref", "last_date")
   if ("ability_peak" %in% names(ab)) cols <- c(cols, "ability_peak")
   cols <- intersect(cols, names(ab))
   out <- ab[, cols, with = FALSE]
@@ -2739,6 +2750,7 @@ condition_prior <- function(ability, field = NULL, weight = 1) {
     n = integer(), n_eff = numeric(), w_total = numeric(),
     shrinkage = numeric(), prior_mu = numeric(), sigma_between = numeric(),
     age_ref = numeric(),
+    date_ref = as.Date(character()),
     last_date = as.Date(character())
   )
 }
