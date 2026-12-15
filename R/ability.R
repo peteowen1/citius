@@ -1617,7 +1617,7 @@ estimate_context_effects <- function(results, min_cell = 2000L, shrink = TRUE,
 #' @export
 estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
                              races_half_life = Inf, context_scale = 1,
-                             precision_scale = 1,
+                             precision_scale = NULL,
                              trim_tactical = 0.25, min_results = 1L,
                              adjust_context = TRUE, calibration = NULL,
                              robust_sigma = TRUE,
@@ -1658,18 +1658,21 @@ estimate_ability <- function(results, as_of = Sys.Date(), half_life = 540,
                              # carries `race`, so a default of TRUE would change
                              # every shipped forecast the moment this merged.
                              adjust_race = FALSE,
-                             coast_semis = FALSE,
+                             coast_semis = NULL,
                              weight_col = NULL,
                              return_rows = FALSE) {
   if (!nrow(results)) return(.empty_ability())
 
-  # Resolve decouple_peak: when NULL, activate for full calibrated athletics
-  # bundles carrying sigma_context so upside enters ability_peak while sigma
-  # shrinks cleanly toward the calibrated event spread.
-  if (is.null(decouple_peak)) {
-    decouple_peak <- inherits(calibration, "citius_calibration") &&
-      !is.null(calibration$sigma_context)
-  }
+  # Resolve defaults for full calibrated athletics bundles carrying sigma_context:
+  # - decouple_peak: upside enters ability_peak while sigma shrinks cleanly
+  # - precision_scale = 0: stop up-weighting routine low-tier heats/semis 3.7x
+  #   over championship finals (validated across all 9 families)
+  # - coast_semis = TRUE: extend per-athlete coasting correction to semi-finals
+  .is_full_cal <- inherits(calibration, "citius_calibration") &&
+    !is.null(calibration$sigma_context)
+  if (is.null(decouple_peak)) decouple_peak <- .is_full_cal
+  if (is.null(precision_scale)) precision_scale <- if (.is_full_cal) 0 else 1
+  if (is.null(coast_semis)) coast_semis <- .is_full_cal
 
   # Surface a non-converged decomposition at the point it affects an answer,
   # not only in the build log nobody reads afterwards. Once per session.
