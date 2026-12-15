@@ -362,9 +362,9 @@ simulate_event <- function(ability, n_sims = 10000L, condition_sd = NULL,
     form_sd <- if (!is.null(calibration) && !is.null(calibration$form_sd)) {
       calibration$form_sd
     } else if (!is.null(calibration) && !is.null(calibration$sigma_context)) {
-      # v7 measured athletics day-to-day form SD (apply_v7_calibration_defaults)
-      # when calibration$form_sd was left NULL by single-pass calibrate().
-      0.004
+      # Pre-2025 R1 finals robust day-to-day form SD (median |z| = 0.6745 on 2024
+      # finals) when calibration$form_sd was left NULL by single-pass calibrate().
+      0.0107
     } else NA_real_
     if (!is.finite(form_sd)) form_sd <- 0
   }
