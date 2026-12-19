@@ -144,7 +144,14 @@ map_calendar_results_to_championship_schema <- function(results) {
   # event's races just as race_number can). Folded into the race grouping
   # unconditionally, not just as a fallback, since it costs nothing when
   # it's already distinct and fixes the case when it isn't.
-  race_id_key <- paste(dt$race_id, dt$round, sep = "␞")
+  # Since the World Athletics site was rebuilt (Dec 2026) race_id and
+  # race_number are always NA, and the adapter supplies `race_ref`, the
+  # page's own per-race reference with the day in front. Without it two races
+  # of one event with the same round label (the same label on two days, or in
+  # two groups) shared a key and .drop_contradictory_track_rows() then
+  # deleted both. Tables in the old shape have no race_ref and key as before.
+  race_ref <- if ("race_ref" %in% names(dt)) as.character(dt$race_ref) else rep(NA_character_, nrow(dt))
+  race_id_key <- paste(dt$race_id, dt$round, race_ref, sep = "␞")
   grp <- interaction(dt$competition_id, dt$event_id, drop = TRUE)
   rn <- suppressWarnings(as.integer(dt$race_number))
   rn_usable <- unsplit(lapply(split(seq_along(rn), grp), function(idx) {
@@ -163,6 +170,7 @@ map_calendar_results_to_championship_schema <- function(results) {
 
   race_key <- paste(dt$competition_id, dt$event_id, dt$event_name,
                     dt$race_id, dt$round, discriminator, sep = "|")
+  race_key <- ifelse(is.na(race_ref), race_key, paste(race_key, race_ref, sep = "|"))
 
   out <- data.table::data.table(
     competition_id       = dt$competition_id,

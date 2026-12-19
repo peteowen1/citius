@@ -186,3 +186,50 @@ test_that("a competition id that is not one positive whole number stops before a
   expect_error(athletics_calendar_results(c(1, 2)), "positive whole number")
   expect_error(athletics_calendar_results(-5), "positive whole number")
 })
+
+test_that("two races of one event with the same round label stay two races in the mapper", {
+  # race_id and race_number are no longer served, so only race_ref tells
+  # these apart. Before the mapper used it, both races shared one key and
+  # every row was dropped as contradictory.
+  .wa_reset_action_id()
+  local_mocked_bindings(.wa_results_http = .wa_fake_results_site())
+  r <- athletics_calendar_results(7190593, throttle = 0)
+  heats <- r[event_name == "100 Metres" & day == 1L]
+  heats[, round := "ROUND 1"]                      # same label, two races
+  heats[, athlete_id := rep(athlete_id[1:3], 2)]   # same athletes in both
+  expect_equal(data.table::uniqueN(heats$race_ref), 2L)
+  m <- map_calendar_results_to_championship_schema(heats)
+  expect_equal(nrow(m), 6L)
+  expect_equal(data.table::uniqueN(m$race_key), 2L)
+})
+
+test_that("a listed day served with no races marks the result incomplete", {
+  .wa_reset_action_id()
+  views <- .wa_results_fixture()
+  views[["2"]]$groups <- list()
+  local_mocked_bindings(.wa_results_http = .wa_fake_results_site(views))
+  expect_warning(r <- athletics_calendar_results(7190593, throttle = 0), "incomplete")
+  expect_false(attr(r, "fetch_ok"))
+  expect_match(attr(r, "fetch_reason"), "day 2: listed by the page but served with no races")
+  expect_equal(nrow(r), 11L)
+})
+
+test_that("a day label that is not a day number marks the result incomplete", {
+  .wa_reset_action_id()
+  views <- .wa_results_fixture()
+  views[["1"]]$dayOptions[[2]]$value <- "two"
+  local_mocked_bindings(.wa_results_http = .wa_fake_results_site(views))
+  expect_warning(r <- athletics_calendar_results(7190593, throttle = 0), "incomplete")
+  expect_false(attr(r, "fetch_ok"))
+  expect_match(attr(r, "fetch_reason"), "could not be read as day numbers")
+})
+
+test_that("a server error on the results request aborts, it is not read as empty", {
+  .wa_reset_action_id()
+  site <- .wa_fake_results_site()
+  local_mocked_bindings(.wa_results_http = function(url, action_id = NULL, body = NULL, ...) {
+    if (!is.null(action_id)) return(list(status = 500L, text = "Internal Server Error"))
+    site(url)
+  })
+  expect_error(athletics_calendar_results(7190593), "status 500")
+})

@@ -86,16 +86,24 @@ athletics_calendar_results <- function(competition_id, throttle = 0.5) {
   day_values <- vapply(first$view$dayOptions %||% list(),
                        function(d) as.character(d$value %||% NA_character_), character(1))
   days <- suppressWarnings(as.integer(day_values))
+  # A day the page lists but that cannot be read as a day number would be
+  # skipped without a word, and the meet would come back short and "ok".
+  unread_days <- sum(is.na(days))
   days <- sort(unique(days[!is.na(days)]))
   if (!length(days)) days <- 1L
 
   views <- list(first$view)
   names(views) <- "1"
   reasons <- character()
+  if (unread_days > 0L) {
+    reasons <- sprintf("%d day(s) listed by the page could not be read as day numbers", unread_days)
+  }
   for (d in setdiff(days, 1L)) {
     if (throttle > 0) Sys.sleep(throttle)
     got <- .wa_results_day(competition_id, d)
-    if (got$state == "ok") {
+    if (got$state == "ok" && !length(got$view$groups)) {
+      reasons <- c(reasons, sprintf("day %d: listed by the page but served with no races", d))
+    } else if (got$state == "ok") {
       views[[as.character(d)]] <- got$view
     } else {
       # A day the page itself lists but will not serve is a gap, not an
