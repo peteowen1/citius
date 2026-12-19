@@ -14,20 +14,18 @@ athletics_calendar_all(
 }
 \arguments{
 \item{start_date, end_date}{\code{Date} or \code{"YYYY-MM-DD"} string, inclusive.
-\code{NULL} for no bound on that side. \strong{The endpoint's own filter is not
-strictly enforced} -- confirmed 2026-08-30, a 2015-only query returned
-at least one 2007 result. It does most of the work; a caller needing a
-hard boundary must post-filter \code{start_date} on the returned table.}
+\code{NULL} for no bound on that side (\code{start_date = NULL} is sent as
+1900-01-01, before the earliest listed meet).}
 
-\item{query}{Free-text competition name search (substring/fuzzy, as the
-site's own search box does), or \code{NULL}.}
+\item{query}{Free-text competition name search, as the site's own search
+box does, or \code{NULL}.}
 
 \item{max_pages}{Safety cap on the number of pages fetched, in case
 \code{hits} is corrupt or the loop otherwise fails to terminate. Defaults to
 500 (50,000 rows), comfortably above the 2026-08-30 measured total.}
 
 \item{throttle}{Seconds to sleep between page requests, additional to
-\code{\link[=citius_get_html]{citius_get_html()}}'s own per-host throttle -- this is a real public
+\code{\link[=citius_get_json]{citius_get_json()}}'s own per-host throttle -- this is a real public
 website, not a bulk data endpoint, and pulling ~400 pages back-to-back
 with no pacing is not a reasonable way to use it.}
 }
@@ -45,12 +43,17 @@ error, per \code{\link[=athletics_calendar]{athletics_calendar()}}'s \code{fetch
 parseable \code{competition_id} (found in review 2026-08-30: these used to
 be silently merged into one \code{NA}-keyed group by the de-duplication
 step, discarding every other genuinely distinct competition an
-unparseable id happened to share \code{NA} with).
+unparseable id happened to share \code{NA} with). Attribute
+\code{"refetched_windows"} counts the date sub-windows fetched again to
+repair a page-boundary skip: a meet can be served on two neighbouring
+pages while another is never served (seen once, 2026-12-20). When the distinct
+ids fall short of \code{hits} with every page clean, the window is halved and
+each half fetched again until the gap closes; that needs both dates.
 }
 \description{
 Loops \code{\link[=athletics_calendar]{athletics_calendar()}} over \code{offset} (steps of 100, the endpoint's
 fixed page size) until every matching row has been fetched. For the
-unfiltered world query that is ~393 requests (39,290 hits / 100) --
+unfiltered world query that is ~423 requests (42,270 hits / 100) --
 expect this to take real time, and narrow with \code{start_date}/\code{end_date}
 when you don't actually need the whole history in one call.
 }

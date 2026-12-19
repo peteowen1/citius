@@ -13,13 +13,11 @@ athletics_calendar(
 }
 \arguments{
 \item{start_date, end_date}{\code{Date} or \code{"YYYY-MM-DD"} string, inclusive.
-\code{NULL} for no bound on that side. \strong{The endpoint's own filter is not
-strictly enforced} -- confirmed 2026-08-30, a 2015-only query returned
-at least one 2007 result. It does most of the work; a caller needing a
-hard boundary must post-filter \code{start_date} on the returned table.}
+\code{NULL} for no bound on that side (\code{start_date = NULL} is sent as
+1900-01-01, before the earliest listed meet).}
 
-\item{query}{Free-text competition name search (substring/fuzzy, as the
-site's own search box does), or \code{NULL}.}
+\item{query}{Free-text competition name search, as the site's own search
+box does, or \code{NULL}.}
 
 \item{offset}{Row offset for pagination, in steps of 100. \code{NULL}/\code{0} for
 the first page.}
@@ -28,18 +26,20 @@ the first page.}
 A \code{data.table} with columns \code{competition_id}, \code{name}, \code{venue},
 \code{area}, \code{meet_code}, \code{disciplines}, \code{competition_group},
 \code{competition_subgroup}, \code{start_date}, \code{has_results}, \code{has_api_results},
-\code{has_startlist}, and two attributes: \code{"hits"} gives the total match
-count for the query (not just this page) -- read it with
-\code{attr(result, "hits")} -- and \code{"fetch_ok"} distinguishes a CONFIRMED
-zero-hit query (\code{TRUE}, well-formed response, genuinely nothing
-matched) from a request that could not be confirmed at all (\code{FALSE}):
-a missing/unparseable \verb{__NEXT_DATA__} script tag, most often because a
-WAF/bot-detection interstitial returned HTTP 200 with no real payload,
-or a truncated/malformed response body. Both failure shapes return the
-\emph{same} zero-row table shape as a genuine zero-hit result -- silently
-treating them as equivalent was the actual defect found in review
-2026-08-30, and this attribute exists to prevent it. Always check
-\code{fetch_ok} before trusting a zero-row result, and see
+\code{has_startlist} (the pre-rebuild columns; \code{competition_group} lists the
+same groups but not always in the old order, 454 of 500 identical; the
+endpoint has no subgroup, API-results or startlist field, so those three
+are \code{NA}),
+then \code{end_date}, \code{area_code}, \code{country}, \code{indoor}, \code{permit_level},
+\code{has_competition_serie}, \code{discipline_codes}, \code{website_url},
+\code{results_url}, \code{url}. Not kept: organiser contacts and discipline ids.
+Two attributes: \code{"hits"} gives the total match count for the query (not
+just this page), and \code{"fetch_ok"} distinguishes a CONFIRMED answer
+(\code{TRUE}: a well-formed response, even with zero matches) from one that
+could not be confirmed (\code{FALSE}): a 404, a body without a numeric \code{count}
+or a \code{documents} list, or rows outside the requested window. Both shapes
+can be a zero-row table, so always check \code{fetch_ok} before trusting a
+zero-row result; \code{"fetch_fail_reason"} says why. See
 \code{\link[=athletics_calendar_all]{athletics_calendar_all()}}'s \code{"complete"} attribute for the paginated
 equivalent.
 }
@@ -49,32 +49,45 @@ list are built by KEYWORD SEARCH SWEEPS against the wrapper's \verb{/athletes}
 route family -- they can only find a competition someone already thought
 to search a name for, and on 2026-08-30 that method missed two current
 Diamond League legs (Xiamen, Shanghai) that a manual browser check found
-by accident. This is a different, better source for discovery specifically
-(not results): \code{worldathletics.org/competition/calendar-results} is a
-Next.js page whose server-fetched, GraphQL-backed data is embedded
-directly in the response HTML as \code{window.__NEXT_DATA__} -- a genuine
-date-range-queryable calendar, 39,290 competitions as measured
-2026-08-30, spanning recorded history through scheduled future events
-(the 2032 Brisbane Olympics is already listed). Confirmed via direct
-\code{httr2} GET, no browser/JS execution needed -- the data is present on
-the plain server-rendered response.
+by accident. The calendar is a different, better source for discovery
+specifically (not results): a genuine date-range-queryable list, 42,270
+competitions as measured 2026-12-20, from 1914 through scheduled future
+events.
 }
 \details{
-Competition \code{id} values in the response were confirmed (2026-08-30,
-cross-checked against Glasgow 2026 and three Diamond League legs already
-in \code{championship_results.rds}) to be the SAME id namespace this package's
-\code{athletics_competition_results()} already takes -- a calendar hit's \code{id}
-is usable directly as a \code{competition_id} to fetch results.
+\strong{Source (since 2026-12-20):} the JSON endpoint behind the site's calendar
+page, \code{www.worldathletics.org/en/api/competitions}. World Athletics rebuilt
+its site about 2026-12-15; the page this function used to read
+(\verb{/competition/calendar-results}, data embedded as \verb{__NEXT_DATA__}) no
+longer carries the data in its HTML, and the daily harvest failed on every
+run from 16 Dec until this change. Checked against the calendar stored on
+2026-09-16: for 500 meets overlapping August 2026 the venue and ranking
+category are equal on 500, the name and start date on 497, and all 410
+catalogue meets of that month are returned.
 
-Pagination is via the \code{offset} query parameter alone, in fixed steps of
-100 results; a \code{limit} query parameter was tested (2026-08-30) and is
-silently ignored by the endpoint, so it is not exposed here. Passing an
-unsupported/invalid parameter combination (an earlier probe combined
-\code{limit} with \code{offset}) can make the server-side data fetch fail
-silently, returning a page with \code{hits = NULL} and zero results rather
-than an HTTP error -- \code{athletics_calendar()} treats that shape as "no
-data" rather than crashing, but callers changing the parameter set
-should re-verify against a known query before trusting a zero-hit page.
+What the endpoint does, each measured 2026-12-20:
+\itemize{
+\item The window is an OVERLAP test: a meet is returned if it ends on or after
+\code{start_date} and starts on or before \code{end_date}. So a meet can start
+before \code{start_date} (a 2015 query returns one that began in 2007 and
+ended in 2015); post-filter \code{start_date} for a hard boundary.
+\item \code{today} anchors the list. Without it the endpoint drops everything that
+ended before the real current date, whatever \code{from} says. This function
+always sends \code{today} equal to \code{from}.
+\item \strong{A parameter it does not understand is ignored without an error}: a
+malformed date returns the upcoming-meets list with HTTP 200. So every
+returned row is checked against the requested window, and rows outside
+it mark the page \code{fetch_ok = FALSE}.
+\item Page size is at most 100 (\code{top}); larger values are cut to 100.
+\item Ordering among meets on the same date did not hold between pages on the
+one occasion it was checked (seen once): a meet closed one page and
+opened the next, and the total came up one distinct id short. See
+\code{\link[=athletics_calendar_all]{athletics_calendar_all()}}, which detects and repairs that.
+}
+
+Competition \code{id} values are the SAME id namespace this package's
+\code{athletics_competition_results()} takes -- a calendar hit's
+\code{competition_id} is usable directly to fetch results.
 }
 \examples{
 \dontrun{
