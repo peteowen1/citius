@@ -127,7 +127,7 @@ athletics_calendar <- function(start_date = NULL, end_date = NULL, query = NULL,
     v <- v[!is.na(v) & nzchar(v)]
     if (length(v)) paste(v, collapse = ", ") else NA_character_
   }
-  chr <- function(x) if (is.null(x)) NA_character_ else as.character(x)
+  chr <- function(x) if (length(x) == 0L) NA_character_ else as.character(x[[1]])
   dt <- data.table::rbindlist(lapply(j$documents, function(r) data.table::data.table(
     competition_id        = suppressWarnings(as.integer(r$Id %||% NA_integer_)),
     name                  = chr(r$Name),
@@ -278,7 +278,8 @@ athletics_calendar_all <- function(start_date = NULL, end_date = NULL, query = N
 
   pages <- list(first)
   n_pages <- ceiling(hits / 100)
-  if (n_pages > max_pages) {
+  capped <- n_pages > max_pages
+  if (capped) {
     cli::cli_warn("{n_pages} pages needed for {hits} hits, capped at {max_pages} ({max_pages * 100} rows).")
     n_pages <- max_pages
   }
@@ -322,7 +323,7 @@ athletics_calendar_all <- function(start_date = NULL, end_date = NULL, query = N
   # is no boundary to fall across. Only possible with both dates given.
   refetched <- 0L
   short <- nrow(out) + n_bad_id < hits
-  if (short && !length(failed_offsets) && n_pages <= max_pages &&
+  if (short && !length(failed_offsets) && !capped &&
       !is.null(start_date) && !is.null(end_date)) {
     from <- .calendar_date(start_date, "start_date")
     to <- .calendar_date(end_date, "end_date")

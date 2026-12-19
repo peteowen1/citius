@@ -150,3 +150,24 @@ test_that("a shortfall that cannot be repaired is reported incomplete, not passe
   expect_warning(cal <- athletics_calendar_all("2026-12-01", "2026-12-01", throttle = 0), "INCOMPLETE")
   expect_false(attr(cal, "complete"))
 })
+
+test_that("max_pages stays a cap: a capped fetch is incomplete and is not refetched", {
+  docs <- .wa_fixture()
+  log <- new.env()
+  local_mocked_bindings(citius_get_json = .wa_fake_server(docs, log = log))
+  out <- suppressWarnings(
+    athletics_calendar_all("2026-11-27", "2026-12-20", max_pages = 1L, throttle = 0)
+  )
+  expect_equal(nrow(out), 100L)
+  expect_false(attr(out, "complete"))
+  expect_equal(attr(out, "refetched_windows") %||% 0L, 0L)
+})
+
+test_that("an empty-list field keeps its row and reads as NA", {
+  docs <- .wa_fixture()[1:2]
+  docs[[1]]$Name <- list()
+  local_mocked_bindings(citius_get_json = function(url, ...) list(count = 2L, documents = docs))
+  out <- athletics_calendar("2026-11-27", "2026-12-20")
+  expect_equal(nrow(out), 2L)
+  expect_true(is.na(out$name[1]))
+})
