@@ -126,6 +126,27 @@ test_that("a profile for a different athlete than the one asked for is unconfirm
   expect_false(attr(p, "fetch_ok"))
 })
 
+test_that("an odd id field in the body is unconfirmed, never an R error or a hit", {
+  # A key that only starts with "id" is not the id; an empty or repeated id
+  # cannot be matched to the athlete asked for.
+  bodies <- list(
+    '{"basicData":{"idx":14679502}}',
+    '{"basicData":{"id":[]}}',
+    '{"basicData":{"id":[1,2]}}',
+    '{"basicData":{"id":"abc"}}'
+  )
+  for (body in bodies) {
+    local_mocked_bindings(.wa_profile_http = .wa_fake_profile_site(text = body))
+    p <- suppressWarnings(athletics_athlete_official_profile(14679502))
+    expect_equal(nrow(p), 0L)
+    expect_false(attr(p, "fetch_ok"))
+  }
+  # The id sent as text still matches.
+  local_mocked_bindings(.wa_profile_http = .wa_fake_profile_site(
+    text = .wa_profile_with(basic = list(id = "14679502"))))
+  expect_equal(nrow(athletics_athlete_official_profile(14679502)), 1L)
+})
+
 test_that("a server error aborts", {
   local_mocked_bindings(.wa_profile_http = .wa_fake_profile_site(status = 500L, text = "oops"))
   expect_error(athletics_athlete_official_profile(14679502), "500")
@@ -134,7 +155,7 @@ test_that("a server error aborts", {
 test_that("an id that is not one positive whole number is refused before any request", {
   log <- new.env()
   local_mocked_bindings(.wa_profile_http = .wa_fake_profile_site(log = log))
-  for (bad in list("abc", NA, 0, -5, 1.5, c(1, 2), integer(), 1e12)) {
+  for (bad in list("abc", NA, 0, -5, 1.5, c(1, 2), integer(), 1e12, TRUE)) {
     expect_error(athletics_athlete_official_profile(bad), "positive whole number")
   }
   expect_null(log$url)

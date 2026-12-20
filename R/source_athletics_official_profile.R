@@ -68,7 +68,8 @@
 #' @export
 athletics_athlete_official_profile <- function(athlete_id) {
   id_num <- suppressWarnings(as.numeric(athlete_id))
-  if (length(id_num) != 1L || is.na(id_num) || id_num < 1 || id_num != floor(id_num) ||
+  # A logical is refused by name: as.numeric(TRUE) is 1, a real-looking id.
+  if (is.logical(athlete_id) || length(id_num) != 1L || is.na(id_num) || id_num < 1 || id_num != floor(id_num) ||
       id_num > .Machine$integer.max) {
     cli::cli_abort("{.arg athlete_id} must be one positive whole number, not {.val {athlete_id}}.")
   }
@@ -104,7 +105,9 @@ athletics_athlete_official_profile <- function(athlete_id) {
   }
 
   bd <- if (is.list(parsed)) parsed$basicData else NULL
-  if (!is.list(bd) || is.null(bd$id)) {
+  # `[["id"]]`, not `$id`: `$` on a list also matches a key that merely starts
+  # with "id".
+  if (!is.list(bd) || is.null(bd[["id"]])) {
     cli::cli_warn(c(
       "{.url {url}} answered {status} but the body is not an athlete profile.",
       i = "Usually a block page served with a success status. Treating as UNCONFIRMED -- check attr(result, \"fetch_ok\")."
@@ -114,9 +117,10 @@ athletics_athlete_official_profile <- function(athlete_id) {
       fetch_reason = "success status but no athlete profile in the body"
     ))
   }
-  got_id <- suppressWarnings(as.integer(bd$id))
+  sent_id <- .wa_chr(bd[["id"]])
+  got_id <- suppressWarnings(as.integer(sent_id))
   if (is.na(got_id) || got_id != athlete_id) {
-    cli::cli_warn("{.url {url}} returned a profile for athlete {.val {bd$id}}, not {athlete_id}. Treating as UNCONFIRMED.")
+    cli::cli_warn("{.url {url}} returned a profile for athlete {.val {sent_id}}, not {athlete_id}. Treating as UNCONFIRMED.")
     return(.empty_official_profile_dt(
       fetch_ok = FALSE,
       fetch_reason = "profile is for a different athlete id"
