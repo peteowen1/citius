@@ -49,7 +49,7 @@ test_that("athletics_calendar_all() pages correctly past the 100-row page size",
 })
 
 test_that("athletics_athlete_official_profile() resolves a known athlete", {
-  skip_if_offline("worldathletics.org")
+  skip_if_offline("sdp-wa-proxy.worldathletics.org")
   prof <- athletics_athlete_official_profile(14679502)  # Armand Duplantis
   expect_equal(nrow(prof), 1L)
   expect_equal(prof$family_name, "DUPLANTIS")
@@ -60,17 +60,17 @@ test_that("athletics_athlete_official_profile() resolves a known athlete", {
 })
 
 test_that("athletics_athlete_official_profile() marks a real, successful fetch as fetch_ok = TRUE", {
-  skip_if_offline("worldathletics.org")
+  skip_if_offline("sdp-wa-proxy.worldathletics.org")
   prof <- athletics_athlete_official_profile(14679502)
   expect_true(attr(prof, "fetch_ok"))
 })
 
 test_that("athletics_athlete_official_profile() returns zero rows for an unresolvable id, confirmed not blocked", {
-  skip_if_offline("worldathletics.org")
+  skip_if_offline("sdp-wa-proxy.worldathletics.org")
   prof <- athletics_athlete_official_profile(1)
   expect_equal(nrow(prof), 0L)
   expect_true(all(c("athlete_id", "family_name", "given_name") %in% names(prof)))
-  # A confirmed "id does not exist" (the page rendered fine and said so) is
+  # A confirmed "id does not exist" (the service answered and said so) is
   # fetch_ok = TRUE -- distinct from a blocked/failed request, which also
   # returns zero rows but fetch_ok = FALSE. Found missing in review
   # 2026-08-30: a mid-run block would otherwise have silently read every

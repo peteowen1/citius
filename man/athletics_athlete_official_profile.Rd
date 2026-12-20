@@ -2,48 +2,76 @@
 % Please edit documentation in R/source_athletics_official_profile.R
 \name{athletics_athlete_official_profile}
 \alias{athletics_athlete_official_profile}
-\title{Fetch an athlete's OFFICIAL biographical data from worldathletics.org}
+\title{Fetch an athlete's OFFICIAL biographical data from World Athletics}
 \usage{
 athletics_athlete_official_profile(athlete_id)
 }
 \arguments{
-\item{athlete_id}{Integer World Athletics athlete id (the same
-\code{athlete_id}/\code{aaId} used throughout this package and the corpus).}
+\item{athlete_id}{World Athletics athlete id (the same \code{athlete_id}/\code{aaId}
+used throughout this package and the corpus). One positive whole number.}
 }
 \value{
-A one-row \code{data.table} with \code{athlete_id}, \code{family_name},
+A one-row \code{data.table}. The columns the old page gave:
+\code{athlete_id}, \code{family_name} (upper case, as the source sends it),
 \code{given_name}, \code{country_code}, \code{country_name}, \code{birthdate}, \code{sex}
-(\code{"M"}/\code{"W"}, from the \code{male} boolean), \code{iaaf_id} (a distinct secondary
-id some older records key on). Zero rows if the athlete id does not
-resolve -- but check attribute \code{"fetch_ok"} before treating a zero-row
-result as "this id doesn't exist": \code{fetch_ok = TRUE} means a
-well-formed page confirmed the id is unresolved; \code{fetch_ok = FALSE}
-means the request itself couldn't be confirmed at all (a missing/
-unparseable \verb{__NEXT_DATA__} node, most often a WAF/bot-detection
-interstitial returning HTTP 200 with no real payload) -- the two used
-to return an identical shape, which is exactly wrong for a function
-whose caller is realistically a batch resolving many ids in a loop: a
-mid-run block would have silently read every subsequent athlete as
-"does not exist." Found in review 2026-08-30.
+(\code{"M"}/\code{"W"}/\code{"X"} from the source's \code{m}/\code{w}/\code{x}, \code{NA} for anything
+else), \code{iaaf_id}. \strong{\code{country_name} and \code{iaaf_id} are always \code{NA}}: the
+rebuilt source does not send them, and they are kept only so existing
+callers keep their columns. Then the fields the new source adds:
+\code{birth_date_raw} (the date string as sent), \code{birth_date_validity} (the
+source's own flag; \code{"D"} on every full date seen so far), \code{other_name},
+\code{active}, \code{pronunciation_file}, \code{representative_type}.
+
+\code{birthdate} is filled only when \code{birth_date_validity} is \code{"D"}. An
+athlete with no known date comes back with both fields empty (measured
+20 Dec 2026). What the source sends for a date known only to the year
+has not been seen, so anything other than \code{"D"} leaves \code{birthdate} \code{NA}
+and keeps the raw string in \code{birth_date_raw} rather than risk a made-up
+1 January.
+
+The whole parsed response (personal bests, honours, rankings, results
+list and the rest) is attached as attribute \code{"profile"}, so nothing the
+source sends is thrown away.
+
+Zero rows if the athlete id does not resolve -- but check attribute
+\code{"fetch_ok"} before treating a zero-row result as "this id doesn't
+exist". \code{fetch_ok = TRUE} means the service itself said the athlete was
+not found (a 404 carrying its "Athlete {id} not found." message).
+\code{fetch_ok = FALSE} means the answer could not be confirmed: any other
+404 (the route moved, an empty body), a success status whose body is not
+the expected JSON (a block page), or a profile for a different id than
+the one asked for. Attribute \code{"fetch_reason"} says which. The two cases
+must stay apart because the realistic caller resolves many ids in a
+loop: a mid-run block, or a moved route, would otherwise read every
+later athlete as "does not exist".
 }
 \description{
 \code{\link[=athletics_athlete_profile]{athletics_athlete_profile()}} reads the community wrapper's
 (\code{worldathletics.nimarion.de}) \verb{/athletes/\{id\}} route. This is a
-different, first-party source: \verb{worldathletics.org/athletes/-/-\{id\}}
-(the country/name-slug segments in the URL are cosmetic -- confirmed
-2026-08-30 that \verb{-/-} in their place resolves identically to the real
-slug) embeds a Next.js \verb{__NEXT_DATA__} payload with the athlete's
-registered name split into \code{familyName}/\code{givenName}, exactly as World
-Athletics itself records it.
+different, first-party source: the JSON service behind the athlete pages
+on \code{worldathletics.org},
+\verb{https://sdp-wa-proxy.worldathletics.org/athlete-profile/\{id\}}. It returns
+the athlete's registered name split into first and last name, exactly as
+World Athletics itself records it.
 }
 \details{
-Built to close a real bug: a name-string sanity check this session
-searched literally for \code{"Mondo Duplantis"} and \code{"Sydney McLaughlin"} and
-found neither, because those are not the athletes' registered names --
-the corpus (and this endpoint) has \code{"Armand Duplantis"} (Mondo is a
-nickname) and \code{"Sydney Mclaughlin"} (lowercase second syllable). Looking
-athletes up by \code{athlete_id} through this function sidesteps name-string
-guessing entirely.
+Until the site was rebuilt (about 15 Dec 2026) this function read a
+\verb{__NEXT_DATA__} block from \verb{worldathletics.org/athletes/-/-\{id\}}. That
+address now answers 403 and the block is gone from every page. The athlete
+page itself moved to \verb{/en/athletes/\{name\}-\{id\}} and carries only rendered
+markup, so the JSON service is read directly.
+
+Built to close a real bug: a name-string sanity check searched literally
+for \code{"Mondo Duplantis"} and \code{"Sydney McLaughlin"} and found neither,
+because those are not the athletes' registered names -- the corpus (and
+this endpoint) has \code{"Armand Duplantis"} (Mondo is a nickname, which this
+source returns separately as \code{other_name}). Looking athletes up by
+\code{athlete_id} through this function sidesteps name-string guessing
+entirely.
+
+This is the tool for ONE athlete or a handful. The service reports a
+request budget that looks shared across callers, so do not loop it over
+the corpus.
 }
 \examples{
 \dontrun{
