@@ -74,7 +74,16 @@ athletics_calendar_results <- function(competition_id, throttle = 0.5) {
     cli::cli_abort("{.arg competition_id} must be one positive whole number.")
   }
 
-  first <- .wa_results_day(competition_id, 1L)
+  first_day <- 1L
+  first <- .wa_results_day(competition_id, first_day)
+  # A meet whose opening day has no results lists its days from 2 up, and asking
+  # for day 1 is answered with the later day (measured 22 Dec 2026, competition
+  # 7248910). Start from the first day the page does list. When day 1 IS listed,
+  # being served another day stays a failure.
+  if (first$state == "failed" && length(first$listed) && !1L %in% first$listed) {
+    first_day <- min(first$listed)
+    first <- .wa_results_day(competition_id, first_day)
+  }
   if (first$state == "empty") return(.empty_calendar_results_dt(fetch_ok = TRUE))
   if (first$state != "ok") {
     cli::cli_warn("Results for competition {competition_id} could not be read: {first$reason}.")
@@ -90,15 +99,15 @@ athletics_calendar_results <- function(competition_id, throttle = 0.5) {
   # skipped without a word, and the meet would come back short and "ok".
   unread_days <- sum(is.na(days))
   days <- sort(unique(days[!is.na(days)]))
-  if (!length(days)) days <- 1L
+  if (!length(days)) days <- first_day
 
   views <- list(first$view)
-  names(views) <- "1"
+  names(views) <- as.character(first_day)
   reasons <- character()
   if (unread_days > 0L) {
     reasons <- sprintf("%d day(s) listed by the page could not be read as day numbers", unread_days)
   }
-  for (d in setdiff(days, 1L)) {
+  for (d in setdiff(days, first_day)) {
     if (throttle > 0) Sys.sleep(throttle)
     got <- .wa_results_day(competition_id, d)
     if (got$state == "ok" && !length(got$view$groups)) {
@@ -272,7 +281,8 @@ athletics_calendar_results <- function(competition_id, throttle = 0.5) {
   # The prerendered page silently serves day 1 whatever is asked; make sure
   # this answer is for the day that was asked before trusting it.
   if (!identical(as.character(view$selectedDay), as.character(day))) {
-    return(list(state = "failed",
+    listed <- suppressWarnings(as.integer(vapply(view$dayOptions, function(d) .wa_chr(d$value), character(1))))
+    return(list(state = "failed", listed = listed[!is.na(listed)],
                 reason = sprintf("asked for day %d, was served day %s", day, as.character(view$selectedDay))))
   }
   list(state = "ok", view = view)

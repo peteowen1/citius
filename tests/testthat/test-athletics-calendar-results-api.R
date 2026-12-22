@@ -233,3 +233,22 @@ test_that("a server error on the results request aborts, it is not read as empty
   })
   expect_error(athletics_calendar_results(7190593), "status 500")
 })
+
+test_that("a meet that lists only later days is read from the first listed day", {
+  # Competition 7248910 (22 Dec 2026): the page lists day 2 alone, and a request
+  # for day 1 is answered with an empty view of day 2.
+  .wa_reset_action_id()
+  views <- .wa_results_fixture()
+  only2 <- Filter(function(d) identical(as.character(d$value), "2"), views[["2"]]$dayOptions)
+  views[["2"]]$dayOptions <- only2
+  asked1 <- views[["2"]]
+  asked1$groups <- list()
+  answer1 <- as.character(jsonlite::toJSON(asked1, auto_unbox = TRUE, null = "null"))
+  local_mocked_bindings(.wa_results_http = .wa_fake_results_site(views, answer = list(`1` = answer1)))
+  expect_no_warning(r <- athletics_calendar_results(7248910, throttle = 0))
+  expect_true(attr(r, "fetch_ok"))
+  expect_equal(attr(r, "days"), 2L)
+  expect_equal(unique(r$day), 2L)
+  expect_equal(nrow(r), 6L)
+  expect_equal(unique(r$race_date), as.Date("2025-09-14"))
+})
