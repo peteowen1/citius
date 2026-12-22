@@ -9,8 +9,6 @@ simulates event outcomes for major multi-sport games. Athletics and swimming are
 the two sports built out; the abstractions are deliberately sport-agnostic so
 further sports slot in by extending the event registry only.
 
-Named for *Citius, Altius, Fortius* — the package predicts marks and placings.
-
 ## The two abstractions everything rests on
 
 ### 1. The oriented performance scale (`R/marks.R`)
@@ -80,12 +78,10 @@ The rule in both hot paths is the same: **never loop at R level over the big
 dimension** — simulations in the simulator, groups in the estimator. Both were
 once written that way and both were several times slower for it.
 
-`.rank_desc()` melts the simulation matrix and ranks within race in one
-`frankv()` call. **Do not replace it with `apply(..., rank)`**, which loops over
-`n_sims` and is two orders of magnitude slower. It previously used an all-pairs
-column comparison — loop-free over simulations but O(field²); `frankv` measured
-faster at *every* field size from 8 up (96 lanes: 2.6s → 0.14s), so there is no
-crossover worth keeping.
+`.rank_desc()` ranks within race in one `frankv()` call. Do not replace it with
+`apply(..., rank)` (loops over `n_sims`, two orders of magnitude slower) or an
+all-pairs comparison (O(field²); `frankv` was faster at every field size from 8
+up, 96 lanes 2.6s → 0.14s).
 
 **`estimate_ability(only = <athlete_ids>)` is the fast path, and it is easy to
 miss.** It computes the population priors over everyone and runs the expensive
@@ -97,10 +93,8 @@ harness, read how the backtest calls this function before writing your own
 loop -- for speed as well as for correctness.
 
 `estimate_ability()`'s tactical trim is a vectorised rank-and-filter, not
-`.SD[...]` per athlete-event group. The `.SD` form made data.table materialise a
-sub-table per group and cost **74% of the function's runtime** for work that is
-just "drop the worst k marks" (2.36s → 0.68s, output bit-identical). `.SD` with
-a function call per group is the first thing to suspect if this gets slow again.
+`.SD[...]` per group (which cost 74% of the runtime, 2.36s → 0.68s, output
+bit-identical). Suspect `.SD` with a per-group function call first if it gets slow.
 
 ## Conventions
 
