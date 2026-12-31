@@ -50,6 +50,14 @@ NULL
 #'   collapses below `mu - 1.5 * sqrt(S)` so a fall, injury pull-up, or partial
 #'   combined-event score (e.g. a 3-event Decathlon DNF) cannot crush an
 #'   established athlete's latent state.
+#' @param tactical_censor Logical; when `TRUE` (default for `"athletics"`,
+#'   `FALSE` for `"swimming"`) and `history` includes a `place` column,
+#'   right-censors slow tactical wins/podiums (`place %in% 1:3` and
+#'   `perf_z < mu - 0.20`) in tactical events from [citius_events()] (`800m`,
+#'   `1500m`, `Mile`, `3000m`, `3000mSC`, `5000m`, `10000m`) by inflating `R`
+#'   (`3.20` for wins, `2.00` for 2nd/3rd) and skipping negative innovation
+#'   updates on wins. Prevents sit-and-kick championship victories from dragging
+#'   down latent ability.
 #' @return A `data.table` keyed by `(athlete_id, event_id)` with `kalman_mu`,
 #'   `kalman_sd`, `kalman_innov`, `n_obs`, and `days_since_last`.
 #' @export
@@ -59,11 +67,14 @@ compute_online_kalman_rating <- function(history,
                                          exclude_comp_id = NULL,
                                          athletes = NULL,
                                          q_base = NULL,
-                                         robust_down = NULL) {
+                                         robust_down = NULL,
+                                         tactical_censor = NULL) {
   sport <- match.arg(sport)
   if (is.null(q_base)) q_base <- if (identical(sport, "swimming")) 0.040 else 0.045
   if (is.null(robust_down)) robust_down <- identical(sport, "athletics")
+  if (is.null(tactical_censor)) tactical_censor <- identical(sport, "athletics")
   robust_down <- isTRUE(robust_down)
+  tactical_censor <- isTRUE(tactical_censor)
 
   dt <- .one_copy_dt(history)
   if (!nrow(dt)) {
@@ -125,6 +136,11 @@ compute_online_kalman_rating <- function(history,
   rc_str <- if ("race_code" %in% names(dt)) as.character(dt$race_code) else rep("", nrow(dt))
   dt[, .is_t1 := rc_str %in% c("OW", "GL", "GW", "DF", "A")]
   dt[, .d_ord := as.integer(date)]
+  pl_raw <- if ("place" %in% names(dt)) suppressWarnings(as.numeric(dt$place)) else rep(NA_real_, nrow(dt))
+  pl_raw[!is.finite(pl_raw)] <- 0.0
+  dt[, .pl := pl_raw]
+  tact_eids <- .citius_event_registry$event_id[!is.na(.citius_event_registry$tactical) & .citius_event_registry$tactical]
+  dt[, .is_tact := as.character(event_id) %in% tact_eids]
   cut_ord <- as.integer(as_of)
 
   data.table::setorder(dt, athlete_id, event_id, .d_ord)
@@ -141,6 +157,8 @@ compute_online_kalman_rating <- function(history,
   d_v   <- dt$.d_ord
   fin_v <- dt$.is_fin
   t1_v  <- dt$.is_t1
+  pl_v  <- dt$.pl
+  ta_v  <- dt$.is_tact
 
   is_start <- c(TRUE, aid_v[-1L] != aid_v[-n_tot] | eid_v[-1L] != eid_v[-n_tot])
   starts <- which(is_start)
@@ -185,6 +203,12 @@ compute_online_kalman_rating <- function(history,
             if (zj < mu_k - 0.25) 2.80 else 0.65
           }
         }
+        is_tact_slow_win <- FALSE
+        if (tactical_censor && !is_swim && ta_v[j] && fj && pl_v[j] >= 1.0 && pl_v[j] <= 3.0 && zj < mu_k - 0.20) {
+          r_tac <- if (pl_v[j] == 1.0) 3.20 else 2.00
+          if (R < r_tac) R <- r_tac
+          if (pl_v[j] == 1.0) is_tact_slow_win <- TRUE
+        }
         innov <- zj - mu_k
         S <- P_pred + R
         is_collapse <- FALSE
@@ -206,7 +230,7 @@ compute_online_kalman_rating <- function(history,
         mu_k <- mu_k + Kg * innov
         P_k <- (1.0 - Kg) * P_pred
         prev_d <- d_v[j]
-        if (!is_collapse && (cut_ord - prev_d) <= 120L) {
+        if (!is_collapse && !is_tact_slow_win && (cut_ord - prev_d) <= 120L) {
           linnov <- 0.6 * linnov + 0.4 * innov
         }
       }
@@ -515,6 +539,13 @@ default_v8_adjacent_events <- function() {
 #'   with `src_event_id`, `event_id`, and `transfer_weight`.
 #' @param max_kalman_age_days Maximum `days_since_last` for a source-event
 #'   Kalman state to transfer into `eff_kalman_mu` (default `365`).
+#' @param unblock_tactical_kalman Logical; when `TRUE` (default `TRUE`), also
+#'   allows recent high-weight (`transfer_weight >= 0.70`, `days_since_last <=
+#'   240`) adjacent-event Kalman states to lift `eff_kalman_mu` (with `-0.10`
+#'   penalty) for tactical target events from [citius_events()] even when the
+#'   athlete raced the target event within 240 days (e.g. a slow tactical
+#'   10,000m or 5,000m championship win masking faster adjacent 3k/5k/10kR
+#'   form).
 #' @return A `data.table` with one row per `(athlete_id, event_id)` in `target`
 #'   carrying `adj_pl_elo_fast`, `adj_pl_elo_career`, `adj_major_gold_w`,
 #'   `adj_major_medal_w`, `eff_pl_elo_fast`, `eff_pl_elo_career`,
@@ -526,7 +557,8 @@ compute_adjacent_event_transfer <- function(elo,
                                             target = NULL,
                                             kalman = NULL,
                                             pairs = default_v8_adjacent_events(),
-                                            max_kalman_age_days = 365.0) {
+                                            max_kalman_age_days = 365.0,
+                                            unblock_tactical_kalman = TRUE) {
   el <- .one_copy_dt(elo)
   req_el <- c("athlete_id", "event_id", "pl_elo_fast", "pl_elo_career",
               "major_gold_w", "major_medal_w")
@@ -608,26 +640,40 @@ compute_adjacent_event_transfer <- function(elo,
     if (nrow(pr) && nrow(kd)) {
       pr_k <- unique(pr[is.finite(transfer_weight) & transfer_weight > 0 & src_event_id != event_id,
                         .(src_event_id = as.character(src_event_id),
-                          event_id     = as.character(event_id))])
+                          event_id     = as.character(event_id),
+                          transfer_weight = as.numeric(transfer_weight))])
       src_k <- kd[is.finite(kalman_mu) & is.finite(days_since_last) &
                     days_since_last <= as.numeric(max_kalman_age_days),
-                  .(athlete_id, src_event_id = event_id, .sk = kalman_mu)]
+                  .(athlete_id, src_event_id = event_id, .sk = kalman_mu, .sdsl = days_since_last)]
       jk <- merge(src_k, pr_k, by = "src_event_id", allow.cartesian = TRUE)
       if (nrow(jk)) {
-        k_agg <- jk[, .(adj_kalman_mu = max(.sk, na.rm = TRUE)), by = .(athlete_id, event_id)]
+        k_agg <- jk[, .(
+          adj_kalman_mu = max(.sk, na.rm = TRUE),
+          adj_kalman_recent = {
+            ok_r <- transfer_weight >= 0.70 & .sdsl <= 240.0
+            if (any(ok_r)) max(.sk[ok_r], na.rm = TRUE) else NA_real_
+          }
+        ), by = .(athlete_id, event_id)]
         out <- merge(out, k_agg, by = c("athlete_id", "event_id"), all.x = TRUE, sort = FALSE)
       }
     }
     if (!"adj_kalman_mu" %in% names(out)) out[, adj_kalman_mu := NA_real_]
+    if (!"adj_kalman_recent" %in% names(out)) out[, adj_kalman_recent := NA_real_]
+    tact_eids <- .citius_event_registry$event_id[!is.na(.citius_event_registry$tactical) & .citius_event_registry$tactical]
     out[, eff_kalman_mu := data.table::fifelse(
       is.finite(kalman_mu) & is.finite(days_since_last) & days_since_last <= 240.0,
-      kalman_mu,
+      data.table::fifelse(
+        isTRUE(unblock_tactical_kalman) & (event_id %in% tact_eids) & is.finite(adj_kalman_recent),
+        pmax(kalman_mu, adj_kalman_recent - 0.10),
+        kalman_mu
+      ),
       data.table::fifelse(
         is.finite(adj_kalman_mu),
         data.table::fifelse(is.finite(kalman_mu), pmax(kalman_mu, adj_kalman_mu - 0.15), adj_kalman_mu - 0.15),
         kalman_mu
       )
     )]
+    out[, adj_kalman_recent := NULL]
   }
 
   out[]

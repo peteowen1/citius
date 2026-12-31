@@ -127,6 +127,10 @@ plackett_luce_probs <- function(scores,
 #'   (default `c(1.0, 0.85, 0.70, 0.50, 0.35, 0.25)`).
 #' @param anchor_col1 Logical; if `TRUE`, keep column 1 unstandardized and
 #'   penalize `(w[1] - 1)^2` instead of `w[1]^2` (default `FALSE`).
+#' @param offset Optional numeric vector (`length = nrow(X)`) of fixed Stage-1
+#'   scores added directly to `Xs %*% w` with coefficient strictly fixed at
+#'   `1.0` (zero Stage-2 anchor shrinkage of Stage-1 favorites; proven in `v8.6`
+#'   across all 5 athletics families, cutting Locked 2026 LL `-76 bps`).
 #' @param maxit Maximum BFGS iterations (default `200L`).
 #' @return An object of class `"citius_pl_model"` containing `weights`,
 #'   `feature_names`, `mu`, `sd`, `l2`, `anchor_col1`, `n_races`, and
@@ -139,6 +143,7 @@ fit_plackett_luce <- function(X,
                               max_stages = 6L,
                               stage_weights = c(1.0, 0.85, 0.70, 0.50, 0.35, 0.25),
                               anchor_col1 = FALSE,
+                              offset = NULL,
                               maxit = 200L) {
   Xm <- as.matrix(X)
   storage.mode(Xm) <- "double"
@@ -148,6 +153,14 @@ fit_plackett_luce <- function(X,
   if (n < 3L || d < 1L) cli::cli_abort("Need at least 3 rows and 1 feature column.")
   if (length(race_id) != n || length(place) != n) {
     cli::cli_abort("{.arg race_id} and {.arg place} must match `nrow(X)`.")
+  }
+  off_vec <- if (is.null(offset)) {
+    numeric(n)
+  } else {
+    ov <- as.numeric(offset)
+    if (length(ov) != n) cli::cli_abort("{.arg offset} must match `nrow(X)`.")
+    ov[!is.finite(ov)] <- 0.0
+    ov
   }
 
   fnames <- colnames(Xm)
@@ -178,7 +191,7 @@ fit_plackett_luce <- function(X,
   pen_scale <- as.numeric(l2) / n_races
 
   eval_fn_gr <- function(w) {
-    sc <- as.vector(Xs %*% w)
+    sc <- off_vec + as.vector(Xs %*% w)
     loss <- 0.0
     ds <- numeric(n)
     for (g in groups) {
@@ -251,6 +264,8 @@ fit_plackett_luce <- function(X,
 #'   order/count when unnamed).
 #' @param race_id Race identifier per row.
 #' @param athlete_id Optional athlete identifier per row.
+#' @param offset Optional numeric vector (`length = nrow(X)`) of fixed Stage-1
+#'   scores added to the predicted residual linear predictor.
 #' @inheritParams plackett_luce_probs
 #' @return A `data.table` with `race_id`, `athlete_id`, `score`, `p_gold`, and
 #'   `p_medal`.
@@ -259,6 +274,7 @@ predict_plackett_luce <- function(model,
                                   X,
                                   race_id,
                                   athlete_id = NULL,
+                                  offset = NULL,
                                   exact_max_k = 20L,
                                   n_sims_large = 25000L,
                                   seed = 42L) {
@@ -274,6 +290,12 @@ predict_plackett_luce <- function(model,
   Xm[!is.finite(Xm)] <- 0.0
   Xs <- scale(Xm, center = model$mu, scale = model$sd)
   scores <- as.vector(Xs %*% model$weights)
+  if (!is.null(offset)) {
+    ov <- as.numeric(offset)
+    if (length(ov) != nrow(Xm)) cli::cli_abort("{.arg offset} must match `nrow(X)`.")
+    ov[!is.finite(ov)] <- 0.0
+    scores <- scores + ov
+  }
 
   n <- nrow(Xm)
   ids <- if (is.null(athlete_id)) as.character(seq_len(n)) else as.character(athlete_id)

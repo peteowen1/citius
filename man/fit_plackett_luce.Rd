@@ -12,6 +12,7 @@ fit_plackett_luce(
   max_stages = 6L,
   stage_weights = c(1, 0.85, 0.7, 0.5, 0.35, 0.25),
   anchor_col1 = FALSE,
+  offset = NULL,
   maxit = 200L
 )
 }
@@ -34,6 +35,9 @@ are replaced with \code{0}.}
 
 \item{anchor_col1}{Logical; if \code{TRUE}, keep column 1 unstandardized and
 penalize \code{(w[1] - 1)^2} instead of \code{w[1]^2} (default \code{FALSE}).}
+
+\item{offset}{Optional numeric vector (\code{length = nrow(X)}) of fixed Stage-1
+scores added directly to \code{Xs \%*\% w} with coefficient strictly fixed at \code{1.0}.}
 
 \item{maxit}{Maximum BFGS iterations (default \code{200L}).}
 }
