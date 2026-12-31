@@ -10,7 +10,8 @@ compute_plackett_luce_elo(
   exclude_comp_id = NULL,
   fast_hl = 365,
   career_hl = 1095,
-  max_stages = 8L
+  max_stages = 8L,
+  infrequent_fast_hl = 540
 )
 }
 \arguments{
@@ -29,6 +30,11 @@ pedigree (default \code{1095}).}
 
 \item{max_stages}{Max finishing stages per race for gradient update
 (default \code{8L}).}
+
+\item{infrequent_fast_hl}{Optional half-life in days for \code{pl_elo_fast} on
+infrequently contested events (\verb{5000m}, \verb{10000m}, \code{Marathon}, \code{RaceWalk},
+\code{Decathlon}, \code{Heptathlon}, \code{Pentathlon}; default \code{540}). Set to \code{NULL} to
+use \code{fast_hl} uniformly across all events.}
 }
 \value{
 A \code{data.table} keyed by \verb{(athlete_id, event_id)} with

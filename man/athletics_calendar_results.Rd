@@ -2,83 +2,91 @@
 % Please edit documentation in R/source_athletics_calendar_results.R
 \name{athletics_calendar_results}
 \alias{athletics_calendar_results}
-\title{Fetch a competition's full results directly from worldathletics.org}
+\title{Full results of one World Athletics competition, from its own results page}
 \usage{
-athletics_calendar_results(competition_id)
+athletics_calendar_results(competition_id, throttle = 0.5)
 }
 \arguments{
-\item{competition_id}{Integer World Athletics competition id -- the same
-namespace as \code{\link[=athletics_calendar]{athletics_calendar()}}'s \code{id} and this package's
-\code{athletics_competition_results()}.}
+\item{competition_id}{World Athletics competition id, e.g. \code{7214476}.}
+
+\item{throttle}{Seconds to wait between days of a multi-day meet.}
 }
 \value{
-A \code{data.table}, one row per result, with \code{competition_id},
-\code{comp_name}, \code{venue}, \code{comp_start}, \code{comp_end}, \code{meet_code},
-\code{event_name}, \code{event_id}, \code{sex_code} (\code{"M"}/\code{"W"}, from the response's
-\code{gender}), \code{is_relay}, \code{round} (the response's \code{race} field, e.g.
-\code{"Final"}), \code{race_id}, \code{race_number}, \code{race_date} (frequently \code{NA} --
-see Details), \code{athlete_id} (parsed from the competitor's \code{urlSlug},
-e.g. \code{"ukraine/mykhaylo-kokhan-14686964"} -> \code{14686964}; \code{NA} if the
-slug doesn't end in a parseable id), \code{athlete_name}, \code{athlete_iaaf_id},
-\code{birthdate}, \code{nationality}, \code{mark}, \code{place}, \code{points}, \code{wind},
-\code{records}, \code{remark}. Attribute \code{"fetch_ok"} follows the same
-confirmed-vs-unconfirmed discipline as the other two functions in this
-family: \code{TRUE} for a well-formed response (whether or not it has
-results -- e.g. a competition with \code{hasResults = FALSE} on the
-calendar can render a page with empty \code{eventTitles}), \code{FALSE} when the
-fetch itself could not be confirmed (missing/unparseable
-\verb{__NEXT_DATA__}, most often a WAF/bot-detection interstitial returning
-HTTP 200 with no real payload). A definitive 404 from
-\code{\link[=citius_get_html]{citius_get_html()}} is \code{fetch_ok = TRUE} (a confirmed answer -- the
-competition id doesn't resolve here), matching the fix already applied
-to the other two functions in this family.
+A \code{data.table}, one row per athlete (or relay team) per race, with
+attributes \code{fetch_ok}, \code{fetch_reason} and \code{days} (days listed by the
+page). Old columns first: \code{competition_id}, \code{comp_name}, \code{venue},
+\code{comp_start}, \code{comp_end}, \code{meet_code}, \code{event_name}, \code{event_id},
+\code{sex_code}, \code{is_relay}, \code{round}, \code{race_id}, \code{race_number}, \code{race_date},
+\code{athlete_id}, \code{athlete_name}, \code{athlete_iaaf_id}, \code{birthdate},
+\code{nationality}, \code{mark}, \code{place}, \code{points}, \code{wind}, \code{records}, \code{remark}.
+Then the new ones: \code{day}, \code{group_heading}, \code{discipline_name},
+\code{discipline_code}, \code{round_label}, \code{heat_number}, \code{race_ref}, \code{wind_scope},
+\code{unit_wind}, \code{first_name}, \code{last_name}, \code{birth_year}, \code{athlete_url},
+\code{result_numeric}, \code{rank_display_order}, \code{qualified}, \code{relay_members}.
 }
 \description{
-A third source in the same family as \code{\link[=athletics_calendar]{athletics_calendar()}} and
-\code{\link[=athletics_athlete_official_profile]{athletics_athlete_official_profile()}}: \code{worldathletics.org/competition/ calendar-results/results/{competition_id}} is a Next.js page whose
-server-fetched data is embedded in the response HTML as
-\code{window.__NEXT_DATA__}, fetchable via a plain GET, no browser needed.
+World Athletics' public results page for a competition
+(\verb{/en/competitions/calendar-results/results/\{id\}}). The site was rebuilt
+about 15 Dec 2026; the page no longer carries a \verb{__NEXT_DATA__} script, and
+its HTML only ever holds the first day of a meet. Each day is served by the
+request the page itself makes when a day is picked: a POST to the page's
+own address naming the site function \code{getCompetitionResultsView}, with the
+body \verb{[competition_id, day]}. This function makes that request once per
+day and stacks the days.
 }
-\details{
-Built to solve a real, concrete problem: on 2026-08-30, 26 competitions
-(15 historic Diamond League editions plus 11 other T1/T2 meets) were
-found to consistently fail with HTTP 500 from the community wrapper
-(\code{worldathletics.nimarion.de}, what \code{\link[=athletics_competition_results]{athletics_competition_results()}}
-uses) -- confirmed NOT a stale-id problem (World Athletics' own site
-resolves every one of them at the SAME id, with \code{hasResults = TRUE}), so
-the wrapper itself has a bug specific to these competitions. This
-function fetches from a different first-party surface entirely, verified
-2026-08-30 to return real, complete results for at least one of the 26
-(competition 7214476, 17 events).
+\section{How the request is found}{
 
-The response nests four levels deep: competition -> \code{eventTitles} ->
-\code{events} -> \code{races} -> \code{results}. Flattened here into one row per result.
+The POST must carry the id of the site function in a \code{next-action} header.
+That id is not in the page; it sits in one of the script files the page
+lists, and it is expected to change when the site is redeployed. So it is
+looked up by the function's name (\code{getCompetitionResultsView}) in those
+script files, kept for the rest of the R session, and looked up again once
+if the site answers "Server action not found" (HTTP 404). A lookup that
+finds nothing aborts: that means the site changed shape, not that the meet
+has no results.
 }
-\section{Known schema gap -- NOT a drop-in replacement for \code{championship_results.rds}}{
 
-This endpoint's fields do not map cleanly onto \code{CITIUS_DB_SCHEMA $championship_results} (\code{R/db_schema.R}). What's genuinely absent here
-and would need separate derivation before any merge into the corpus:
-\code{race_key} (no equivalent field -- would need constructing from
-\code{competition_id}/\code{event_id}/\code{race_id}, and this endpoint's \code{race_id}
-appears to be a small shared code across competitions, e.g. \code{10} for a
-plain final, not competition-unique -- verify uniqueness before using it
-as a key component), \code{discipline}/\code{discipline_code} (only a free-text
-\code{event_name} like \code{"Men's Hammer Throw"} is given, mixing discipline and
-sex into one string), \code{venue_country}/\code{venue_city}/\code{venue_stadium} (only
-one free-text \code{venue} string, e.g. \code{"Zdzisław Krzyszkowiak Stadium, Bydgoszcz (POL)"}), \code{is_technical}/\code{legal}/\code{tier}/\code{orientation}/\code{perf}
-(all derived/computed columns in this package's model, not present on
-any raw source), \code{age} (would need \code{birthdate} combined with \code{race_date},
-which is frequently \code{NULL} in the raw response -- confirmed on
-competition 7214476, only \code{comp_start}/\code{comp_end} are reliably
-populated), \code{value_raw}/\code{mark_string} (only a single already-formatted
-\code{mark} string is given, e.g. \code{"79.84"}, not the raw/display split this
-package's schema expects), \code{indoor}, \code{comp_day}, \code{birthdate_year_only}.
-Using this function's output to backfill the corpus needs a real mapping
-layer, not attempted here.
+\section{Measured 20 Dec 2026}{
+
+\itemize{
+\item A four-day meet (7244112) returned 1 + 104 + 60 + 28 = 193 rows over its
+four days, the same count the community mirror holds. A one-day meet
+(7247775) returned 309 rows, also the mirror's count.
+\item A day past the last one, and a competition id that does not exist, both
+answer HTTP 200 with an empty view (\code{1:null}).
+\item A competition with no results posted answers with its header and no days.
+\item The 2025 World Championships (7190593) returned 3,153 rows over 9 days,
+the mirror's count. Relay rows there carry no member list.
+\item A wrong function id answers HTTP 404 "Server action not found.".
+\item A GET of the page with \code{?day=2} returns day 1: the page is prerendered
+and ignores the query.
+\item Wind for a track race is given once per race; wind for a jump is given
+per athlete. \code{wind} holds whichever applies and \code{wind_scope} says which.
+}
+}
+
+\section{Fields the rebuilt site no longer serves}{
+
+\code{race_id}, \code{race_number}, \code{athlete_iaaf_id}, \code{meet_code} and \code{remark} are
+kept as columns for callers written against the old shape, and are always
+\code{NA}. \code{event_id} is now the page's discipline id. \code{comp_start} and
+\code{comp_end} are the first and last day the page lists. Relay rows carry the
+team name in \code{athlete_name} and no \code{athlete_id}.
+}
+
+\section{Honest failure reporting}{
+
+The \code{fetch_ok} attribute is \code{TRUE} only when every day was answered and
+each answer was for the day asked. A confirmed empty answer (no such
+competition, or no results posted) is zero rows with \code{fetch_ok = TRUE}. A
+day that could not be read, or a view for a different day than the one
+asked, gives \code{fetch_ok = FALSE} with the reason in \code{fetch_reason}, and the
+rows of the days that were read. Server errors other than 404 abort.
 }
 
 \examples{
 \dontrun{
-athletics_calendar_results(7214476)
+r <- athletics_calendar_results(7214476)
+attr(r, "fetch_ok")
 }
 }

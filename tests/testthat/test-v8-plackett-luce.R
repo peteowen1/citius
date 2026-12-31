@@ -150,3 +150,96 @@ test_that("blend_v8_v7_probs preserves valid probability simplices", {
   expect_equal(sum(bl$p_gold), 1.0, tolerance = 1e-10)
   expect_equal(sum(bl$p_medal), 3.0, tolerance = 1e-7)
 })
+
+test_that("compute_online_kalman_rating robust_down protects finals from DNF/partial-score collapses", {
+  # Reproduces Lindon Victor's 2024 Decathlon DNF (2,616 partial pts -> z = -6.0)
+  hist <- data.table::data.table(
+    athlete_id     = "victor",
+    event_id       = "AT-Decathlon-M",
+    date           = as.Date(c("2022-07-24", "2023-08-26", "2024-05-19", "2024-06-22")),
+    perf_z         = c(1.50, 1.75, 1.42, -6.00),
+    round          = "Final",
+    race_code      = c("OW", "OW", "GL", "B"),
+    competition_id = c("c1", "c2", "c3", "c4")
+  )
+
+  k_rob <- compute_online_kalman_rating(hist, as_of = as.Date("2024-08-01"), sport = "athletics", robust_down = TRUE)
+  k_old <- compute_online_kalman_rating(hist, as_of = as.Date("2024-08-01"), sport = "athletics", robust_down = FALSE)
+
+  # Without robust_down, one DNF partial score smashes kalman_mu negative;
+  # with robust_down = TRUE (default), elite ability stays intact (> +1.0)
+  expect_lt(k_old$kalman_mu, 0.0)
+  expect_gt(k_rob$kalman_mu, 1.2)
+  expect_gte(k_rob$kalman_innov, -0.5)
+})
+
+test_that("compute_plackett_luce_elo applies cadence-aware infrequent_fast_hl to 5k/10k/combined", {
+  mk_races <- function(ev) {
+    data.table::data.table(
+      race_key       = paste0("rk_", ev),
+      event_id       = ev,
+      date           = as.Date("2023-08-20"),
+      athlete_id     = c("champ", "second", "third", "fourth"),
+      place          = c(1L, 2L, 3L, 4L),
+      race_code      = "OW",
+      round          = "Final",
+      competition_id = "ow23"
+    )
+  }
+  races <- data.table::rbindlist(list(mk_races("AT-100Metres-M"), mk_races("AT-10000Metres-M")))
+  elo <- compute_plackett_luce_elo(races, as_of = as.Date("2024-08-19"), fast_hl = 365, infrequent_fast_hl = 540)
+  elo_unif <- compute_plackett_luce_elo(races, as_of = as.Date("2024-08-19"), fast_hl = 365, infrequent_fast_hl = NULL)
+
+  # 10,000m decays more slowly (540d) than 100m (365d) over a 365-day championship gap
+  expect_gt(
+    elo[athlete_id == "champ" & event_id == "AT-10000Metres-M", pl_elo_fast],
+    elo[athlete_id == "champ" & event_id == "AT-100Metres-M", pl_elo_fast]
+  )
+  # 100m is bit-identical to uniform decay
+  expect_equal(
+    elo[athlete_id == "champ" & event_id == "AT-100Metres-M", pl_elo_fast],
+    elo_unif[athlete_id == "champ" & event_id == "AT-100Metres-M", pl_elo_fast],
+    tolerance = 1e-12
+  )
+})
+
+test_that("compute_adjacent_event_transfer carries cross-event champion pedigree to adjacent distances only", {
+  elo <- data.table::data.table(
+    athlete_id    = c("kipyegon", "chebet", "thrower"),
+    event_id      = c("AT-1500Metres-W", "AT-5000Metres-W", "AT-ShotPut-W"),
+    pl_elo_fast   = c(1.40, 1.10, 1.50),
+    pl_elo_career = c(1.80, 1.20, 1.60),
+    major_gold_w  = c(2.50, 1.00, 2.00),
+    major_medal_w = c(3.00, 1.50, 2.50)
+  )
+  kal <- data.table::data.table(
+    athlete_id      = c("kipyegon", "kipyegon", "thrower"),
+    event_id        = c("AT-1500Metres-W", "AT-5000Metres-W", "AT-ShotPut-W"),
+    kalman_mu       = c(2.20, 1.60, 2.10),
+    days_since_last = c(20.0, 368.0, 15.0)
+  )
+  tgt <- data.table::data.table(
+    athlete_id = c("kipyegon", "chebet", "thrower"),
+    event_id   = c("AT-5000Metres-W", "AT-10000Metres-W", "AT-5000Metres-W")
+  )
+
+  tr <- compute_adjacent_event_transfer(elo, target = tgt, kalman = kal)
+  data.table::setkey(tr, athlete_id)
+  # 1500m -> 5000m (w = 0.80) and 5000m -> 10000m (w = 0.88) transfer cleanly
+  expect_equal(tr["kipyegon", eff_pl_elo_fast], 1.40 * 0.80, tolerance = 1e-8)
+  expect_equal(tr["kipyegon", eff_major_gold_w], 2.50 * 0.80, tolerance = 1e-8)
+  expect_equal(tr["kipyegon", eff_kalman_mu], 2.20 - 0.15, tolerance = 1e-8)
+  expect_equal(tr["chebet", eff_pl_elo_fast], 1.10 * 0.88, tolerance = 1e-8)
+  # Non-adjacent ShotPut -> 5000m receives ZERO transfer
+  expect_equal(tr["thrower", eff_pl_elo_fast], 0.0, tolerance = 1e-12)
+  expect_equal(tr["thrower", eff_major_gold_w], 0.0, tolerance = 1e-12)
+})
+
+test_that("is_betfair_close_gated_event gates only multi-day Combined events", {
+  evs <- c("AT-Decathlon-M", "AT-Heptathlon-W", "AT-Pentathlon-W",
+           "AT-100Metres-M", "AT-5000Metres-W", "AT-LongJump-M", NA_character_)
+  expect_equal(
+    is_betfair_close_gated_event(evs),
+    c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE)
+  )
+})

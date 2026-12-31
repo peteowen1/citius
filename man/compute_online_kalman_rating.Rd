@@ -10,7 +10,8 @@ compute_online_kalman_rating(
   sport = c("athletics", "swimming"),
   exclude_comp_id = NULL,
   athletes = NULL,
-  q_base = NULL
+  q_base = NULL,
+  robust_down = NULL
 )
 }
 \arguments{
@@ -31,6 +32,12 @@ before updating (fast path).}
 
 \item{q_base}{Process variance per 30-day step (default \code{0.045} athletics,
 \code{0.040} swimming).}
+
+\item{robust_down}{Logical; when \code{TRUE} (default for \code{"athletics"}, \code{FALSE}
+for \code{"swimming"}), inflates observation variance \code{R} when a result
+collapses below \code{mu - 1.5 * sqrt(S)} so a fall, injury pull-up, or partial
+combined-event score (e.g. a 3-event Decathlon DNF) cannot crush an
+established athlete's latent state.}
 }
 \value{
 A \code{data.table} keyed by \verb{(athlete_id, event_id)} with \code{kalman_mu},

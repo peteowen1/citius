@@ -1,0 +1,19 @@
+{
+  "basicData": {
+    "id": 14679502,
+    "firstName": "Armand",
+    "lastName": "DUPLANTIS",
+    "ISOBirthDate": "1999-11-10",
+    "birthDateValidity": "D",
+    "nationalityCode": "SWE",
+    "genderCode": "m"
+  },
+  "extendedData": {
+    "active": true,
+    "otherName": "Mondo Gustav",
+    "pronunciationFileName": "66596e50-4a67-7c6e-fe05-7ff8ebbae1bd.webm",
+    "transfersOfAllegiance": [],
+    "representativeType": null,
+    "athleteRepresentative": null
+  }
+}

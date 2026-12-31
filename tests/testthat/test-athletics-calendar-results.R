@@ -1,6 +1,5 @@
-# Same live-network convention as test-athletics-calendar.R: no mocking
-# infrastructure exists in this package for these endpoints, skip_if_offline()
-# is the standard testthat approach.
+# Live checks against worldathletics.org. The offline tests, with a fake of
+# the site, are in test-athletics-calendar-results-api.R.
 
 test_that("athletics_calendar_results() returns real results for a known competition", {
   skip_if_offline("worldathletics.org")
@@ -29,16 +28,15 @@ test_that("athletics_calendar_results() resolves a competition the community wra
   expect_true(attr(r, "fetch_ok"))
 })
 
-test_that("athletics_calendar_results() aborts loudly, not silently, on a genuinely broken id", {
+test_that("athletics_calendar_results() reports a competition that does not exist as confirmed empty", {
   skip_if_offline("worldathletics.org")
-  # Unlike the calendar/profile endpoints (which return a definitive 404 for
-  # an unresolvable id), this endpoint returns HTTP 500 for competition_id=1
-  # -- verified 2026-08-30. citius_get_html() aborts loudly on any non-404
-  # error status rather than swallowing it, which is the correct behavior
-  # here: a real server error must not be silently reported as "confirmed,
-  # no results." This is the same failure signature already found on 4 of
-  # the 26 target competitions (7189491, 7189494, 7204909, 7213160) -- this
-  # endpoint resolves most of the wrapper's stuck set but not all of it, and
-  # says so loudly rather than hiding the remainder.
-  expect_error(athletics_calendar_results(1), "500")
+  # Before the site was rebuilt (about 15 Dec 2026) competition_id = 1 gave
+  # HTTP 500 and this test expected an abort. The rebuilt site answers 200
+  # with an empty view for an id it does not know (measured 20 Dec 2026), so
+  # the honest result is zero rows with fetch_ok = TRUE. Failures that must
+  # not read as empty (a rejected request, a block page, a missing day) are
+  # covered offline in test-athletics-calendar-results-api.R.
+  r <- athletics_calendar_results(1)
+  expect_equal(nrow(r), 0L)
+  expect_true(attr(r, "fetch_ok"))
 })
