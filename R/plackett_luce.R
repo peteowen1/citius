@@ -130,7 +130,7 @@ plackett_luce_probs <- function(scores,
 #' @param offset Optional numeric vector (`length = nrow(X)`) of fixed Stage-1
 #'   scores added directly to `Xs %*% w` with coefficient strictly fixed at
 #'   `1.0` (zero Stage-2 anchor shrinkage of Stage-1 favorites; proven in `v8.6`
-#'   across all 5 athletics families, cutting Locked 2026 LL `-762 bps`).
+#'   across all 5 athletics families, cutting Locked 2026 LL `-76 bps`).
 #' @param maxit Maximum BFGS iterations (default `200L`).
 #' @return An object of class `"citius_pl_model"` containing `weights`,
 #'   `feature_names`, `mu`, `sd`, `l2`, `anchor_col1`, `n_races`, and
