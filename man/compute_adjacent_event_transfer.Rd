@@ -9,7 +9,8 @@ compute_adjacent_event_transfer(
   target = NULL,
   kalman = NULL,
   pairs = default_v8_adjacent_events(),
-  max_kalman_age_days = 365
+  max_kalman_age_days = 365,
+  unblock_tactical_kalman = TRUE
 )
 }
 \arguments{
@@ -33,6 +34,11 @@ with \code{src_event_id}, \code{event_id}, and \code{transfer_weight}.}
 
 \item{max_kalman_age_days}{Maximum \code{days_since_last} for a source-event
 Kalman state to transfer into \code{eff_kalman_mu} (default \code{365}).}
+
+\item{unblock_tactical_kalman}{Logical; when \code{TRUE} (default), also allows
+recent high-weight (\code{transfer_weight >= 0.70}, \code{days_since_last <= 240})
+adjacent-event Kalman states to lift \code{eff_kalman_mu} (with \code{-0.10} penalty)
+for tactical target events even when raced within 240 days.}
 }
 \value{
 A \code{data.table} with one row per \verb{(athlete_id, event_id)} in \code{target}

@@ -11,7 +11,8 @@ compute_online_kalman_rating(
   exclude_comp_id = NULL,
   athletes = NULL,
   q_base = NULL,
-  robust_down = NULL
+  robust_down = NULL,
+  tactical_censor = NULL
 )
 }
 \arguments{
@@ -38,6 +39,13 @@ for \code{"swimming"}), inflates observation variance \code{R} when a result
 collapses below \code{mu - 1.5 * sqrt(S)} so a fall, injury pull-up, or partial
 combined-event score (e.g. a 3-event Decathlon DNF) cannot crush an
 established athlete's latent state.}
+
+\item{tactical_censor}{Logical; when \code{TRUE} (default for \code{"athletics"},
+\code{FALSE} for \code{"swimming"}) and \code{history} includes a \code{place} column,
+right-censors slow tactical wins/podiums (\code{place \%in\% 1:3} and
+\code{perf_z < mu - 0.20}) in tactical events from \code{\link[=citius_events]{citius_events()}}
+by inflating \code{R} (\code{3.20} for wins, \code{2.00} for 2nd/3rd) and skipping
+negative innovation updates on wins.}
 }
 \value{
 A \code{data.table} keyed by \verb{(athlete_id, event_id)} with \code{kalman_mu},

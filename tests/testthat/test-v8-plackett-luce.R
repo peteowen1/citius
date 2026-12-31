@@ -243,3 +243,70 @@ test_that("is_betfair_close_gated_event gates only multi-day Combined events", {
     c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE)
   )
 })
+
+test_that("compute_online_kalman_rating tactical_censor protects slow tactical wins without shielding non-tactical drops", {
+  # Reproduces Andreas Almgren's slow tactical 10,000m wins (28:49/28:56) vs non-tactical 100m slow run
+  hist_tac <- data.table::data.table(
+    athlete_id     = "almgren",
+    event_id       = "AT-10000Metres-M",
+    date           = as.Date(c("2025-05-01", "2025-07-01", "2026-07-24")),
+    perf_z         = c(2.10, 2.20, 0.90),
+    round          = "Final",
+    race_code      = c("A", "GL", "B"),
+    place          = c(1L, 2L, 1L),
+    competition_id = c("c1", "c2", "c3")
+  )
+  k_on  <- compute_online_kalman_rating(hist_tac, as_of = as.Date("2026-08-10"), tactical_censor = TRUE)
+  k_off <- compute_online_kalman_rating(hist_tac, as_of = as.Date("2026-08-10"), tactical_censor = FALSE)
+  expect_gt(k_on$kalman_mu, k_off$kalman_mu + 0.30)
+  expect_gte(k_on$kalman_innov, 0.0)
+
+  # Non-tactical 100m: slow win still updates normally (identical with tactical_censor TRUE/FALSE)
+  hist_spr <- data.table::copy(hist_tac)[, event_id := "AT-100Metres-M"]
+  s_on  <- compute_online_kalman_rating(hist_spr, as_of = as.Date("2026-08-10"), tactical_censor = TRUE)
+  s_off <- compute_online_kalman_rating(hist_spr, as_of = as.Date("2026-08-10"), tactical_censor = FALSE)
+  expect_equal(s_on$kalman_mu, s_off$kalman_mu, tolerance = 1e-12)
+})
+
+test_that("compute_adjacent_event_transfer unblock_tactical_kalman lifts recent slow-win tactical events only", {
+  elo <- data.table::data.table(
+    athlete_id = c("almgren", "sprinter"), event_id = c("AT-5000Metres-M", "AT-200Metres-M"),
+    pl_elo_fast = c(0.8, 0.8), pl_elo_career = c(0.8, 0.8), major_gold_w = c(0, 0), major_medal_w = c(0, 0)
+  )
+  kal <- data.table::data.table(
+    athlete_id      = c("almgren", "almgren", "sprinter", "sprinter"),
+    event_id        = c("AT-5000Metres-M", "AT-10000Metres-M", "AT-200Metres-M", "AT-100Metres-M"),
+    kalman_mu       = c(2.20, 1.05, 2.20, 1.05),
+    days_since_last = c(35.0, 20.0, 35.0, 20.0)
+  )
+  tgt <- data.table::data.table(athlete_id = c("almgren", "sprinter"), event_id = c("AT-10000Metres-M", "AT-100Metres-M"))
+  tr_on  <- compute_adjacent_event_transfer(elo, target = tgt, kalman = kal, unblock_tactical_kalman = TRUE)
+  tr_off <- compute_adjacent_event_transfer(elo, target = tgt, kalman = kal, unblock_tactical_kalman = FALSE)
+  data.table::setkey(tr_on, athlete_id); data.table::setkey(tr_off, athlete_id)
+  # 10,000m (tactical) lifted by recent 5000m (w = 0.88 >= 0.70): 2.20 - 0.10 = 2.10
+  expect_equal(tr_on["almgren", eff_kalman_mu], 2.10, tolerance = 1e-8)
+  expect_equal(tr_off["almgren", eff_kalman_mu], 1.05, tolerance = 1e-8)
+  # 100m (non-tactical) stays untouched at its own recent Kalman state
+  expect_equal(tr_on["sprinter", eff_kalman_mu], 1.05, tolerance = 1e-8)
+})
+
+test_that("fit_plackett_luce and predict_plackett_luce support fixed Stage-1 offset without anchor shrinkage", {
+  set.seed(77)
+  n_races <- 100L; k_field <- 8L
+  df <- data.table::rbindlist(lapply(seq_len(n_races), function(r) {
+    s1 <- rnorm(k_field, sd = 1.8)
+    x_res <- rnorm(k_field)
+    s_true <- s1 + 0.6 * x_res
+    gumbel <- -log(-log(runif(k_field, 1e-9, 1 - 1e-9)))
+    data.table::data.table(race_id = paste0("r", r), athlete_id = paste0("a", seq_len(k_field)),
+                           s1 = s1, x_res = x_res, place = rank(-(s_true + gumbel), ties.method = "first"))
+  }))
+  mod <- fit_plackett_luce(as.matrix(df[, .(x_res)]), df$race_id, df$place, l2 = 2.0, offset = df$s1)
+  expect_equal(mod$convergence, 0L)
+  expect_gt(mod$weights[["x_res"]], 0.3)
+  expect_lt(mod$weights[["x_res"]], 1.0)
+  pr <- predict_plackett_luce(mod, as.matrix(df[1:16, .(x_res)]), df$race_id[1:16],
+                              df$athlete_id[1:16], offset = df$s1[1:16])
+  expect_equal(pr[, sum(p_gold), by = race_id]$V1, c(1.0, 1.0), tolerance = 1e-8)
+  expect_equal(pr[, sum(p_medal), by = race_id]$V1, c(3.0, 3.0), tolerance = 1e-7)
+})

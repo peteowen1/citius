@@ -9,6 +9,7 @@ predict_plackett_luce(
   X,
   race_id,
   athlete_id = NULL,
+  offset = NULL,
   exact_max_k = 20L,
   n_sims_large = 25000L,
   seed = 42L
@@ -23,6 +24,9 @@ order/count when unnamed).}
 \item{race_id}{Race identifier per row.}
 
 \item{athlete_id}{Optional athlete identifier per row.}
+
+\item{offset}{Optional numeric vector (\code{length = nrow(X)}) of fixed Stage-1
+scores added to the predicted residual linear predictor.}
 
 \item{exact_max_k}{Maximum field size for exact analytical \code{O(K^2)} Top-3
 enumeration (default \code{20L}).}
