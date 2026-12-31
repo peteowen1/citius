@@ -68,7 +68,12 @@ utils::globalVariables(c(
   "is_scm", "course_inferred", "perf_lcm", "perf_raw", "course",
   "ath_lcm_med", "diff_lcm", "n_cmp", "med_diff", ".cid",
   "race_id", "score", "p_gold_v8", "p_gold_v7", "p_medal_v8", "p_medal_v7", "..keep",
-  "competition_id", "perf_z", ".has_lcm", ".z", ".is_fin", ".is_t1", ".d_ord", ".is_maj", ".key"
+  "competition_id", "perf_z", ".has_lcm", ".z", ".is_fin", ".is_t1", ".d_ord", ".is_maj", ".key",
+  "pl_elo_fast", "pl_elo_career", "major_gold_w", "major_medal_w", "transfer_weight",
+  ".sef", ".sec", ".smg", ".smm", ".sk",
+  "adj_pl_elo_fast", "adj_pl_elo_career", "adj_major_gold_w", "adj_major_medal_w",
+  "eff_pl_elo_fast", "eff_pl_elo_career", "eff_major_gold_w", "eff_major_medal_w",
+  "kalman_mu", "days_since_last", "adj_kalman_mu", "eff_kalman_mu"
 ))
 # cross_event_prior.R, altitude.R, vectorized ability/wind/context helpers
 utils::globalVariables(c(

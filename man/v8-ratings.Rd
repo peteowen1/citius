@@ -5,16 +5,24 @@
 \title{Online Adaptive State-Space Kalman Filter & Multi-Runner Plackett-Luce Elo (Model v8)}
 \description{
 Strictly-causal chronological rating engines proven across the Betfair
-Exchange Athletics (194 markets / 1,869 runners) and Swimming (58
-markets / 366 runners) benchmarks:
+Exchange Athletics (\code{194} markets / \verb{1,869} runners) and Swimming (\code{58}
+markets / \code{366} runners) benchmarks:
 \itemize{
-  \item \code{\link{compute_online_kalman_rating}}: 1D adaptive Kalman filter per
-    \code{(athlete_id, event_id)} with sub-linear time-gap process variance
-    \code{Q(dt) = q_base * (dt / 30)^0.72}, asymmetric heat/untapered-swim
-    coasting protection, and breakout acceleration on legal finals.
-  \item \code{\link{compute_plackett_luce_elo}}: Exact multi-runner Plackett-Luce
-    gradient Elo updated over the top-8 finishing order of Tier-1 races at
-    two decay horizons (\code{fast_hl = 365d}, \code{career_hl = 1095d}), plus
-    time-decayed major championship medal pedigree.
+\item \code{\link[=compute_online_kalman_rating]{compute_online_kalman_rating()}}: 1D adaptive Kalman filter per
+\verb{(athlete_id, event_id)} with sub-linear time-gap process variance
+\code{Q(dt) = q_base * (dt / 30)^0.72}, asymmetric heat/untapered-swim
+coasting protection (\verb{R_slow >> R_final}), downward-collapse protection
+against falls/DNFs/partial combined scores (\code{robust_down = TRUE}), and
+breakout acceleration when a legal final beats \code{mu + 1.2 * sqrt(S)}.
+\item \code{\link[=compute_plackett_luce_elo]{compute_plackett_luce_elo()}}: Exact multi-runner Plackett-Luce
+gradient Elo updated over the top-8 finishing order of Tier-1 races at
+two decay horizons (\verb{fast_hl = 365d}, \verb{infrequent_fast_hl = 540d} for
+5000m+/road/combined events, \verb{career_hl = 1095d}), plus time-decayed
+major championship medal pedigree.
+\item \code{\link[=compute_adjacent_event_transfer]{compute_adjacent_event_transfer()}}: Physically grounded
+adjacent-event Elo, championship pedigree, and Kalman transfer (e.g.
+\verb{1500m <-> Mile <-> 5000m <-> 10000m}, \verb{100m <-> 200m <-> 400m}), plus
+\code{\link[=is_betfair_close_gated_event]{is_betfair_close_gated_event()}} for multi-day Combined events whose
+Betfair Close occurs mid-event on Day 2.
 }
 }
