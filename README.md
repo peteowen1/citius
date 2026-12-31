@@ -1,4 +1,4 @@
-# citius
+# citius <img src="man/figures/logo.png" align="right" height="139" alt="citius hex logo" />
 
 > Performance modelling and outcome simulation for major games athletics and swimming
 
