@@ -38,6 +38,43 @@ test_that("detect_swimming_scm and convert_swimming_to_lcm catch untagged 25m SC
   expect_lt(out[competition_id == "wc_25m_22", perf_lcm], -log(46.4))
 })
 
+test_that("detect_swimming_scm respects explicit LCM, SCY, World Cup 50m, Icelandic ISL, and Butterfly offsets", {
+  dt <- data.table::data.table(
+    person_id      = c("a", "b", "c", "d", "e"),
+    event_id       = c("SW-50mButterfly-W", "SW-100mFreestyle-M", "SW-100mFreestyle-M", "SW-100mFreestyle-M", "SW-50mButterfly-W"),
+    competition_id = c("se_club", "wc_2023_lcm", "isl_50m", "ncaa_scy", "wa_25m_fly"),
+    comp_name      = c(
+      "Guildford City SC L3 Summer Open Meet",
+      "World Aquatics Swimming World Cup Berlin 2023",
+      "IM50 The ISL Championship 2024",
+      "NCAA Division I Championships SCY",
+      "World Aquatics Swimming World Cup (25m) 2024"
+    ),
+    course         = c("LCM", NA_character_, NA_character_, "SCY", "SCM"),
+    mark           = c(26.10, 47.80, 49.50, 41.20, 24.50),
+    course_offset  = c(0.0111, 0.0306, 0.0306, 0.0306, 0.0111)
+  )
+  dt[, perf := -log(mark)]
+  out <- convert_swimming_to_lcm(dt, empirical = FALSE)
+
+  # Swim England "SC" (= Swimming Club) with explicit LCM stays LCM
+  expect_false(out[competition_id == "se_club", is_scm])
+  # 50m World Cup and Icelandic ISL do NOT trigger SCM without (25m)/SCM tag
+  expect_false(out[competition_id == "wc_2023_lcm", is_scm])
+  expect_false(out[competition_id == "isl_50m", is_scm])
+  # SCY tagged cleanly and NOT shifted by 25m SCM offset
+  expect_false(out[competition_id == "ncaa_scy", is_scm])
+  expect_equal(out[competition_id == "ncaa_scy", course_inferred], "SCY")
+  expect_equal(out[competition_id == "ncaa_scy", perf_lcm], out[competition_id == "ncaa_scy", perf])
+  # Butterfly 0.0111 offset is NOT clamped up to 0.018
+  expect_true(out[competition_id == "wa_25m_fly", is_scm])
+  expect_equal(
+    out[competition_id == "wa_25m_fly", perf_lcm],
+    out[competition_id == "wa_25m_fly", perf - 0.0111],
+    tolerance = 1e-8
+  )
+})
+
 test_that("plackett_luce_probs exact analytical Top-3 matches Gumbel-Max and sums to 1 and 3", {
   scores <- c(2.4, 1.5, 1.1, 0.4, 0.0, -0.5, -1.2, -2.0)
   ids <- paste0("a", seq_along(scores))

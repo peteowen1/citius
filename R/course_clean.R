@@ -50,10 +50,10 @@ detect_swimming_scm <- function(results,
   }
 
   scm_pat <- paste0(
-    "\\(25m\\)|\\b25\\s*m\\b|short\\s*course|\\(sc\\)|\\bsc\\b|",
-    "world\\s*cup|international\\s*swimming\\s*league|\\bisl\\b|",
-    "25\\s*yard|\\bscy\\b|ncaa"
+    "\\(25m\\)|\\b25\\s*m\\b|short\\s*course|\\(sc\\)|",
+    "international\\s*swimming\\s*league"
   )
+  scy_pat <- "25\\s*yard|\\bscy\\b|\\bncaa\\b"
   lcm_pat <- paste0(
     "\\(50m\\)|olympic\\s*games|world\\s*aquatics\\s*championships|",
     "fina\\s*world\\s*championships|commonwealth\\s*games|",
@@ -66,9 +66,14 @@ detect_swimming_scm <- function(results,
   cname <- if ("comp_name" %in% names(dt)) as.character(dt$comp_name) else rep("", nrow(dt))
   cname[is.na(cname)] <- ""
 
-  name_scm <- grepl(scm_pat, cname, ignore.case = TRUE, perl = TRUE)
-  is_scm_exp <- (course_u %in% c("SCM", "SCY")) | name_scm
-  is_lcm_exp <- ((course_u == "LCM") | grepl(lcm_pat, cname, ignore.case = TRUE, perl = TRUE)) & !name_scm
+  # Explicit source course tag takes precedence over name regexes (avoids Swim England "SC" = Swimming Club,
+  # 50m LCM World Cups, Icelandic "ISL" champs, and SCY/NCAA yards shifting onto 25m SCM offsets).
+  is_scy_exp <- (course_u == "SCY") | (course_u == "" & grepl(scy_pat, cname, ignore.case = TRUE, perl = TRUE))
+  is_lcm_tag <- course_u == "LCM"
+  is_scm_tag <- course_u == "SCM"
+  name_scm <- !is_lcm_tag & !is_scy_exp & grepl(scm_pat, cname, ignore.case = TRUE, perl = TRUE)
+  is_scm_exp <- is_scm_tag | name_scm
+  is_lcm_exp <- is_lcm_tag | (!is_scm_exp & !is_scy_exp & grepl(lcm_pat, cname, ignore.case = TRUE, perl = TRUE))
 
   scm_cids <- character()
   if (isTRUE(empirical) && all(c("event_id", "perf") %in% names(dt)) &&
@@ -80,7 +85,7 @@ detect_swimming_scm <- function(results,
     lcm_sub <- dt[is_lcm_exp & is.finite(perf)]
     wr_tbl <- lcm_sub[, .(wr_ceil = max(perf, na.rm = TRUE)), by = event_id]
     wr_vec <- wr_tbl$wr_ceil[match(dt$event_id, wr_tbl$event_id)]
-    bad_wr <- !is_lcm_exp & is.finite(dt$perf) & is.finite(wr_vec) & (dt$perf > wr_vec + wr_margin)
+    bad_wr <- !is_lcm_exp & !is_scy_exp & is.finite(dt$perf) & is.finite(wr_vec) & (dt$perf > wr_vec + wr_margin)
     if (any(bad_wr)) {
       scm_cids <- union(scm_cids, unique(cid_chr[bad_wr & !is.na(cid_chr)]))
     }
@@ -90,7 +95,7 @@ detect_swimming_scm <- function(results,
       sw_lcm <- dt[is_lcm_exp & is.finite(perf),
                    .(ath_lcm_med = stats::median(perf, na.rm = TRUE)),
                    by = c(id_col, "event_id")]
-      untag_idx <- which(!is_lcm_exp & !is_scm_exp & !(cid_chr %in% scm_cids) &
+      untag_idx <- which(!is_lcm_exp & !is_scm_exp & !is_scy_exp & !(cid_chr %in% scm_cids) &
                            is.finite(dt$perf) & !is.na(cid_chr))
       if (length(untag_idx)) {
         ut <- dt[untag_idx, c(id_col, "event_id", "perf"), with = FALSE]
@@ -107,9 +112,9 @@ detect_swimming_scm <- function(results,
   }
 
   cid_all <- if ("competition_id" %in% names(dt)) as.character(dt$competition_id) else rep(NA_character_, nrow(dt))
-  is_scm_final <- is_scm_exp | (!is.na(cid_all) & cid_all %in% scm_cids)
+  is_scm_final <- is_scm_exp | (!is_lcm_exp & !is_scy_exp & !is.na(cid_all) & cid_all %in% scm_cids)
   dt[, is_scm := is_scm_final]
-  dt[, course_inferred := ifelse(is_scm_final, "SCM", "LCM")]
+  dt[, course_inferred := data.table::fifelse(is_scy_exp, "SCY", data.table::fifelse(is_scm_final, "SCM", "LCM"))]
   dt[]
 }
 
@@ -154,7 +159,7 @@ convert_swimming_to_lcm <- function(results,
   }
   off <- if ("course_offset" %in% names(dt)) as.numeric(dt$course_offset) else rep(as.numeric(default_offset), nrow(dt))
   off[!is.finite(off)] <- as.numeric(default_offset)
-  off <- pmin(pmax(off, 0.018), 0.050)
+  off <- pmin(pmax(off, 0.005), 0.050)
   dt[, perf_lcm := ifelse(is_scm & is.finite(perf), perf - off, perf)]
   if (isTRUE(replace_perf)) {
     if (!"perf_raw" %in% names(dt)) dt[, perf_raw := perf]
